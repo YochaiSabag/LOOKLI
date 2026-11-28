@@ -158,7 +158,12 @@ async function scrapeProduct(url) {
     const $ = cheerio.load(res.html);
 
     // === כותרת — Elementor h2 ===
+    // כותרת המוצר האמיתית: og:title / <title> (מנוקים מסיומת שם האתר). עמודי המוצר של אביבית מכילים כמה h1
+    // של 'מוצרים דומים', ולכן הסלקטורים הישנים (h1 הראשון) החזירו לפעמים כותרת של מוצר אחר. הם נשארים כגיבוי בלבד.
+    const siteSuffix = /\s*[-–|]\s*אביבית ויצמן\s*$/;
+    const metaTitle = (($('meta[property="og:title"]').attr('content') || $('title').first().text() || '') + '').replace(siteSuffix, '').trim();
     let title = (
+      metaTitle ||
       $('.elementor-widget-heading h1').first().text() ||
       $('.elementor-widget-heading h2').first().text() ||
       $('h1.product_title').first().text() ||
@@ -287,7 +292,7 @@ async function scrapeProduct(url) {
     const data = { title, price, originalPrice, images: absImages, description, shipping, rawColors, rawSizes, variationsData };
 
     if (!data.title) { console.log('  ✗ no title'); return null; }
-    if (/העמוד המבוקש לא נמצא|דף זה אינו קיים|page not found/i.test(data.title)) { console.log('  ⏭️ עמוד שגיאה (404) - מדלג'); return null; }
+    if (/העמוד המבוקש לא נמצא|הדף לא נמצא|דף זה אינו קיים|page not found/i.test(data.title)) { console.log('  ⏭️ עמוד שגיאה (404) - מדלג'); return null; }
     if (shouldSkip(data.title)) { console.log(`  ⏭️ מדלג (לא רלוונטי): ${data.title.substring(0,30)}`); return null; }
 
     const style = detectStyle(data.title, data.description);

@@ -466,9 +466,27 @@ const ACCESSORY_CATEGORIES = ['גומיות', 'גומייה', 'אקססוריז'
 // מוצר שאזל בחנות (אין בו אף מידה) לא מוצג בחיפוש ובדפי הגילוי - אי אפשר לרכוש אותו.
 // חריגים: אביזרים (אין להם מידות מטבעם) ו-LICHI (הזמנות סגורות באתר - חסר מידע, לא אזל).
 // המוצר לא נמחק מה-DB וחוזר להופיע מעצמו כשחוזרת אליו מידה. עמודי מוצר, מועדפים והתראות לא מושפעים.
-const IN_STOCK_SQL = `(array_length(sizes,1) > 0 OR store = 'LICHI' OR category IN (${ACCESSORY_CATEGORIES.map(c => `'${c.replace(/'/g,"''")}'`).join(', ')}))`;
+const IN_STOCK_BASE_SQL = `(array_length(sizes,1) > 0 OR store = 'LICHI' OR category IN (${ACCESSORY_CATEGORIES.map(c => `'${c.replace(/'/g,"''")}'`).join(', ')}))`;
+// מוצר בלי תמונה אמיתית לא מוצג: תמונה ריקה, placeholder של WooCommerce, או אותה תמונה על 8+ מוצרים שונים באותה חנות
+// (רשימת התמונות המשותפות מתעדכנת מה-DB כל 10 דקות). מוערך בכל בקשה (toString) כדי שהרשימה תהיה עדכנית.
+let _sharedPlaceholderImgs = [];
+async function refreshPlaceholderImgs() {
+  try {
+    const r = await pool.query(`SELECT image_url FROM products
+      WHERE image_url IS NOT NULL AND image_url <> '' AND (hidden_stale IS NOT TRUE) AND (banned IS NOT TRUE)
+      GROUP BY store, image_url HAVING COUNT(*) >= 8 AND COUNT(DISTINCT title) >= 5 LIMIT 50`);
+    _sharedPlaceholderImgs = r.rows.map(x => x.image_url);
+  } catch (e) { console.error('refreshPlaceholderImgs:', e.message); }
+}
+setTimeout(refreshPlaceholderImgs, 5000);
+setInterval(refreshPlaceholderImgs, 10 * 60 * 1000);
+const REAL_IMAGE_SQL = {
+  toString: () => `(image_url IS NOT NULL AND image_url <> '' AND image_url NOT ILIKE '%woocommerce-placeholder%'` +
+    (_sharedPlaceholderImgs.length ? ` AND image_url NOT IN (${_sharedPlaceholderImgs.map(u => `'${String(u).replace(/'/g, "''")}'`).join(', ')})` : '') + `)`
+};
+const IN_STOCK_SQL = { toString: () => `(${IN_STOCK_BASE_SQL} AND ${REAL_IMAGE_SQL})` };
 // סינון משותף למיילים השבועיים: רק מוצרים גלויים, במלאי, לא ילדים, מחיר תקין
-const EMAIL_OK_SQL = `(banned IS NOT TRUE) AND (hidden_stale IS NOT TRUE) AND (is_kids IS NOT TRUE) AND (low_priority IS NOT TRUE) AND price > 0 AND ${IN_STOCK_SQL}`;
+const EMAIL_OK_SQL = { toString: () => `(banned IS NOT TRUE) AND (hidden_stale IS NOT TRUE) AND (is_kids IS NOT TRUE) AND (low_priority IS NOT TRUE) AND price > 0 AND ${IN_STOCK_SQL}` };
 
 const shippingInfo = {
   'MEKIMI': { cost: 25, threshold: 300 },

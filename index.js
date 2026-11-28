@@ -1028,6 +1028,65 @@ app.get("/api/products", async (req, res) => {
 // week=0 = 7 הימים האחרונים - פתוח לכולם.
 // week=1-5 = טווחים מצטברים מעכשיו אחורה (14/21/30/45/60 יום) - דורש חשבון
 // מחובר באתר (לא ניוזלטר - מערכת חשבונות נפרדת) כתמריץ להרשמה.
+// ── /api/popup-picks — 4 מוצרים לכל כרטיסייה בפופאפ ההמלצות (הנחות / חדש / הכי נכנסו) ──
+// פתוח לכולם (בלי התחברות). מוצרים מוסתרים/שאזלו/אביזרים/low_priority לא נכללים,
+// ובמצב תמונות מאושרות רק מוצרים עם תמונה מאושרת. תוצאה נשמרת בזיכרון 10 דקות.
+const _picksCache = new Map();
+app.get('/api/popup-picks', async (req, res) => {
+  try {
+    const wantSafe = req.query.safeImages === '1';
+    const hit = _picksCache.get(wantSafe);
+    if (hit && Date.now() - hit.t < 10 * 60 * 1000) return res.json(hit.data);
+
+    const accList = ACCESSORY_CATEGORIES.map(c => `'${c.replace(/'/g, "''")}'`).join(', ');
+    const baseWhere = `(banned IS NULL OR banned = false) AND (hidden_stale IS NULL OR hidden_stale = false)
+      AND (is_kids IS NULL OR is_kids = false) AND price > 0 AND ${IN_STOCK_SQL}
+      AND (category IS NULL OR category NOT IN (${accList})) AND low_priority IS NOT TRUE
+      AND image_url IS NOT NULL AND image_url <> ''${wantSafe ? ' AND has_valid_image = true AND reviewed_at IS NOT NULL' : ''}`;
+    const cols = `id, title, price, original_price, image_url, images, valid_image_urls, store`;
+
+    // מוצר אחד לכל חנות קודם (גיוון), ואם אין מספיק חנויות - משלימים מהשאר
+    const pickDiverse = (rows, n = 4) => {
+      const out = [], stores = new Set();
+      for (const r of rows) { if (!stores.has(r.store)) { stores.add(r.store); out.push(r); if (out.length === n) return out; } }
+      for (const r of rows) { if (!out.includes(r)) { out.push(r); if (out.length === n) break; } }
+      return out;
+    };
+    const slim = rows => rows.map(p => {
+      const o = applySafeImages(p, wantSafe);
+      return { id: o.id, title: o.title, price: o.price, original_price: o.original_price, image_url: o.image_url, store: o.store };
+    }).filter(p => p.image_url);
+
+    const popularSql = days => `SELECT ${cols} FROM products WHERE ${baseWhere}
+      AND source_url IN (SELECT source_url FROM clicks WHERE clicked_at >= NOW() - INTERVAL '${days} days')
+      ORDER BY (SELECT COUNT(*) FROM clicks WHERE clicks.source_url = products.source_url AND clicked_at >= NOW() - INTERVAL '${days} days') DESC, id DESC LIMIT 60`;
+
+    const [discount, fresh, popular30] = await Promise.all([
+      // הנחה משמעותית: 20%-70% (מעל 70% כנראה טעות נתונים), הגדולה ביותר קודם
+      pool.query(`SELECT ${cols} FROM products WHERE ${baseWhere}
+        AND original_price IS NOT NULL AND original_price > price
+        AND (original_price - price) / original_price >= 0.20 AND (original_price - price) / original_price <= 0.70
+        ORDER BY (original_price - price) / original_price DESC, id DESC LIMIT 60`),
+      pool.query(`SELECT ${cols} FROM products WHERE ${baseWhere}
+        AND first_seen >= NOW() - INTERVAL '14 days' ORDER BY first_seen DESC, id DESC LIMIT 60`),
+      pool.query(popularSql(30)),
+    ]);
+    let popularRows = popular30.rows;
+    if (pickDiverse(popularRows).length < 4) popularRows = (await pool.query(popularSql(120))).rows;
+
+    const data = {
+      discount: slim(pickDiverse(discount.rows)),
+      new: slim(pickDiverse(fresh.rows)),
+      popular: slim(pickDiverse(popularRows)),
+    };
+    _picksCache.set(wantSafe, { t: Date.now(), data });
+    res.json(data);
+  } catch (err) {
+    console.error('popup-picks error:', err.message);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
 app.get('/api/whats-new', async (req, res) => {
   try {
     const weekOffset = Math.max(0, Math.min(parseInt(req.query.week) || 0, 5));

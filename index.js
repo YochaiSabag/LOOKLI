@@ -1011,8 +1011,9 @@ app.get("/api/products", async (req, res) => {
       // חיפוש טקסט חופשי: פיזור לפי חנויות - 2 מוצרים מכל חנות לסירוגין, הסדר בתוך כל חנות נשאר כמו קודם
       sql += ` ORDER BY ${lowPriorityOrderKey}, ((ROW_NUMBER() OVER (PARTITION BY store ORDER BY (id % 7), id DESC) + 1) / 2), store, (id % 7), id DESC`;
     } else {
-      // דף ראשי / סינון בלי חיפוש - הסדר המקורי (הערבוב לפי חנויות נעשה בפרונט)
-      sql += ` ORDER BY ${lowPriorityOrderKey}, (id % 7), id DESC`;
+      // דף ראשי / סינון בלי חיפוש: פיזור לפי חנויות בכל העמודים - מוצר אחד מכל חנות לסירוגין (round-robin),
+      // הסדר בתוך כל חנות נשאר כמו קודם. (הערבוב בפרונט רק בתוך אצווה של 60 ולכן הופיעו רצפים ארוכים של חנות גדולה כמו CHEN)
+      sql += ` ORDER BY ${lowPriorityOrderKey}, ROW_NUMBER() OVER (PARTITION BY store ORDER BY (id % 7), id DESC), store, (id % 7), id DESC`;
     }
 
     // עימוד אמיתי — limit/offset מהפרונט, עם הגבלת ביטחון (מקסימום 100 בבקשה אחת)

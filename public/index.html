@@ -5201,7 +5201,7 @@ const EMAILPOPUP_CONFIG = {
   .pickspopup-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:14px 18px 6px}
   .pk-card{background:#fff;border:1px solid #f1e4ea;border-radius:14px;overflow:hidden;cursor:pointer;position:relative;text-align:right;transition:box-shadow .15s,transform .15s}
   .pk-card:hover{box-shadow:0 6px 18px rgba(156,95,134,.2);transform:translateY(-2px)}
-  .pk-img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:#f6eef2}
+  .pk-img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:#f6eef2;max-height:calc(92vh - 345px);min-height:96px}
   .pk-badge{position:absolute;top:8px;right:8px;background:#c0392b;color:#fff;font-size:12px;font-weight:700;padding:3px 8px;border-radius:10px}
   .pk-info{padding:8px 10px 10px}
   .pk-store{font-size:11px;color:#9C5F86;font-weight:600;min-height:14px;display:flex;align-items:center}
@@ -5211,10 +5211,12 @@ const EMAILPOPUP_CONFIG = {
   .pk-price.sale{color:#c0392b}
   .pk-orig{font-size:12px;color:#9ca3af;text-decoration:line-through;margin-right:6px;font-weight:400}
   .pickspopup-foot{padding:10px 18px 18px;text-align:center}
+  @media(max-height:640px){.pickspopup-head{padding:12px 20px 10px}.pickspopup-sub{display:none}.pickspopup-tabs{padding:8px 16px 0}.pickspopup-grid{padding-top:8px}.pickspopup-foot{padding:6px 18px 12px}.pk-title{min-height:0}}
   .pickspopup-cta{display:inline-block;background:linear-gradient(135deg,#d191b0 50%,#c48cb3 100%);color:#fff;border:none;border-radius:12px;padding:12px 28px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer}
   @media(max-width:640px){
     .pickspopup-grid{grid-template-columns:repeat(2,1fr);gap:10px;padding:12px 12px 4px}
     .pickspopup-title{font-size:18px}
+    .pk-img{max-height:calc((92vh - 400px) / 2);min-height:84px}
     .pickspopup-tab{padding:6px 12px;font-size:13px}
   }
 </style>

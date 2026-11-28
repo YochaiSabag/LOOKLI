@@ -1004,7 +1004,7 @@
     }
     .hero-note{padding-bottom:4px!important}
     .hero-teaser{margin:2px auto 10px}
-    .netfree-box{padding:11px 16px}
+    .netfree-box{padding:6px 14px}
     .netfree-box > span:first-child > span:first-child{font-size:15.5px}
     /* COMPACT-TOP:END */
   </style>
@@ -5187,9 +5187,9 @@ const EMAILPOPUP_CONFIG = {
      ניתן לערוך הכל כאן בלי לגעת בשום מקום אחר:
      =================================================================== -->
 <style>
-  .pickspopup-dim{position:fixed;inset:0;background:rgba(40,20,32,.5);opacity:0;pointer-events:none;transition:opacity .3s;z-index:9990}
+  .pickspopup-dim{position:fixed;inset:0;background:rgba(40,20,32,.5);opacity:0;pointer-events:none;transition:opacity .3s;z-index:900}
   .pickspopup-dim.show{opacity:1;pointer-events:auto}
-  .pickspopup{position:fixed;top:50%;left:50%;transform:translate(-50%,-46%);width:min(740px,94vw);max-height:92vh;overflow:auto;background:#FFFBF8;border-radius:24px;box-shadow:0 24px 70px rgba(0,0,0,.35);z-index:9991;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;direction:rtl}
+  .pickspopup{position:fixed;top:50%;left:50%;transform:translate(-50%,-46%);width:min(740px,94vw);max-height:92vh;overflow:auto;background:#FFFBF8;border-radius:24px;box-shadow:0 24px 70px rgba(0,0,0,.35);z-index:901;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;direction:rtl}
   .pickspopup.show{opacity:1;transform:translate(-50%,-50%);pointer-events:auto}
   .pickspopup-head{background:linear-gradient(135deg,#d191b0 50%,#c48cb3 100%);padding:20px 24px 16px;text-align:center;position:relative;color:#fff}
   .pickspopup-title{font-size:21px;font-weight:700;line-height:1.3}
@@ -5240,13 +5240,17 @@ const PICKSPOPUP_CONFIG = {
   const SHOWS_KEY = 'pickspopup_shows';
   const startedAt = Date.now();
   let data = null, current = null, tabsAvail = [];
+  // תצוגה לבדיקה: /?picks=1 (או picks=discount / new / popular לכרטיסייה מסוימת) - מציג מיד,
+  // מתעלם מהגבלת הימים ומחלון פתוח, לא נרשם בסטטיסטיקה ולא נשמר כ"הוצג"
+  const PREVIEW = new URLSearchParams(location.search).get('picks');
 
   try {
     const last = localStorage.getItem(STORAGE_KEY);
-    if (last && (Date.now() - parseInt(last)) / 86400000 < PICKSPOPUP_CONFIG.daysBeforeShowAgain) return;
+    if (!PREVIEW && last && (Date.now() - parseInt(last)) / 86400000 < PICKSPOPUP_CONFIG.daysBeforeShowAgain) return;
   } catch(e) {}
 
   function track(key){
+    if (PREVIEW) return;
     try { fetch('/api/interest-click', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ key }), keepalive: true }).catch(()=>{}); } catch(e) {}
   }
 
@@ -5300,10 +5304,14 @@ const PICKSPOPUP_CONFIG = {
       <div class="pickspopup-grid" id="pickspopupGrid"></div>
       <div class="pickspopup-foot"><button class="pickspopup-cta" onclick="dismissPicksPopup('cta')">${escapeHtml(PICKSPOPUP_CONFIG.ctaText)}</button></div>`;
     document.body.appendChild(el);
-    dim.onclick = () => dismissPicksPopup();
+    // הפופאפ נסגר רק באיקס (או בכפתור "לכל המוצרים") - לא בלחיצה על הרקע ולא בלחיצה על מוצר
     let shows = 0;
-    try { shows = parseInt(localStorage.getItem(SHOWS_KEY) || '0') || 0; localStorage.setItem(SHOWS_KEY, String(shows + 1)); } catch(e) {}
-    const startIdx = PICKSPOPUP_CONFIG.rotateDefaultTab ? shows % tabsAvail.length : 0;
+    if (!PREVIEW) {
+      try { shows = parseInt(localStorage.getItem(SHOWS_KEY) || '0') || 0; localStorage.setItem(SHOWS_KEY, String(shows + 1)); localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch(e) {}
+    }
+    let startIdx = PICKSPOPUP_CONFIG.rotateDefaultTab ? shows % tabsAvail.length : 0;
+    const wanted = tabsAvail.findIndex(t => t.key === PREVIEW);
+    if (wanted >= 0) startIdx = wanted;
     renderTab(tabsAvail[startIdx].key, false);
     window.__picksPopupOpen = true;
     requestAnimationFrame(() => { dim.classList.add('show'); el.classList.add('show'); });
@@ -5313,12 +5321,12 @@ const PICKSPOPUP_CONFIG = {
   window.pickspopupTab = function(key){ renderTab(key, true); };
   window.pickspopupOpenProduct = function(id, tabKey){
     track('picks_click_' + tabKey);
-    dismissPicksPopup('product');
+    // הפופאפ נשאר פתוח מאחורי חלון המוצר - אפשר להמשיך לדפדף בו אחרי שסוגרים את המוצר
     if (typeof openProduct === 'function') openProduct(id);
   };
   window.dismissPicksPopup = function(reason){
-    try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch(e) {}
-    if (reason !== 'product') track(reason === 'cta' ? 'picks_all' : 'picks_close');
+    if (!PREVIEW) { try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch(e) {} }
+    track(reason === 'cta' ? 'picks_all' : 'picks_close');
     const el = document.getElementById('pickspopupEl');
     const dim = document.getElementById('pickspopupDim');
     if (el) el.classList.remove('show');
@@ -5326,11 +5334,10 @@ const PICKSPOPUP_CONFIG = {
     window.__picksPopupOpen = false;
     setTimeout(() => { el?.remove(); dim?.remove(); }, 400);
   };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('pickspopupEl')) dismissPicksPopup(); });
 
   async function tryShow(){
     if (document.getElementById('pickspopupEl')) return;
-    if (isBusy()) {
+    if (!PREVIEW && isBusy()) {
       if (Date.now() - startedAt < PICKSPOPUP_CONFIG.giveUpAfterMs) setTimeout(tryShow, PICKSPOPUP_CONFIG.retryEveryMs);
       return;
     }
@@ -5340,15 +5347,15 @@ const PICKSPOPUP_CONFIG = {
         const r = await fetch('/api/popup-picks?safeImages=' + safe);
         if (!r.ok) return;
         data = await r.json();
-        tabsAvail = PICKSPOPUP_CONFIG.tabs.filter(t => Array.isArray(data[t.key]) && data[t.key].length >= 4);
+        tabsAvail = PICKSPOPUP_CONFIG.tabs.filter(t => Array.isArray(data[t.key]) && data[t.key].length >= (PREVIEW ? 1 : 4));
       }
       if (!tabsAvail.length) return;
-      if (isBusy()) { setTimeout(tryShow, PICKSPOPUP_CONFIG.retryEveryMs); return; }
+      if (!PREVIEW && isBusy()) { setTimeout(tryShow, PICKSPOPUP_CONFIG.retryEveryMs); return; }
       build();
     } catch(e) { /* פופאפ המלצות לעולם לא שובר את האתר */ }
   }
 
-  setTimeout(tryShow, PICKSPOPUP_CONFIG.delayMs);
+  setTimeout(tryShow, PREVIEW ? 1200 : PICKSPOPUP_CONFIG.delayMs);
 })();
 </script>
 </body>

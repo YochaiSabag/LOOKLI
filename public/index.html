@@ -988,6 +988,25 @@
     .emailpopup-msg{font-size:13px;color:#7A4A63;min-height:16px;margin-bottom:6px}
     .emailpopup-dismiss{display:block;font-size:12.5px;color:#B79AA8;font-weight:600;text-decoration:underline;background:none;border:none;cursor:pointer;margin:0 auto}
     @media(max-width:640px){.emailpopup-dim,.emailpopup{display:none !important}}
+    /* COMPACT-TOP:START — הנמכת ההידר ושורת החיפוש (דסקטופ), צמצום מרווחים בהירו, והגדלת כתב בכפתור נטפרי.
+       ערכי המקור (לחזרה אחורה: למחוק את כל הבלוק הזה, או להריץ revert_compact_top.ps1):
+       .header-top padding:14px 24px | .logo img height:48px | .search-inner padding:12px 24px | .searchbar padding:6px
+       .searchbar input padding:12px 18px | .searchbar .btn padding:14px 20px, svg 24px
+       .hero-note padding-bottom:16px | .hero-teaser margin:18px auto 26px | .netfree-box padding:11px 20px, כתב 13.5px */
+    @media(min-width:769px){
+      .header-top{padding:11px 24px}
+      .logo img{height:44px}
+      .search-inner{padding:7px 24px}
+      .searchbar{padding:4px}
+      .searchbar input{padding:8px 18px}
+      .searchbar .btn{padding:9px 18px}
+      .searchbar .btn svg{width:22px;height:22px}
+    }
+    .hero-note{padding-bottom:4px!important}
+    .hero-teaser{margin:2px auto 10px}
+    .netfree-box{padding:11px 16px}
+    .netfree-box > span:first-child > span:first-child{font-size:15.5px}
+    /* COMPACT-TOP:END */
   </style>
 <!-- Google tag (gtag.js) -->
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -1116,7 +1135,7 @@
           <span style="display:flex;flex-direction:column">
             <span style="display:flex;align-items:center;gap:6px">
               <span>לאתר מסונן (נטפרי)</span>
-              <span class="info-tooltip-icon netfree-info-light" data-tooltip="כשמופעל, מוצגים רק מוצרים עם תמונות פתוחות שנבדקו ואושרו לצפייה באתר המסונן נטפרי" onclick="event.preventDefault();event.stopPropagation()">?</span>
+              <span class="info-tooltip-icon netfree-info-light" data-tooltip="כשמופעל, החיפוש והבחירות בסרגל הצד מציגים רק מוצרים עם תמונות פתוחות שנבדקו ואושרו לצפייה באתר המסונן נטפרי" onclick="event.preventDefault();event.stopPropagation()">?</span>
             </span>
             <span class="netfree-status" id="netfreeStatusMobile">כבוי</span>
           </span>
@@ -1277,7 +1296,7 @@
             <span style="display:flex;align-items:center;gap:6px">
               <span>לאתר מסונן - נטפרי</span>
               <span class="netfree-status" id="netfreeStatusDesktop" style="margin-top:0">כבוי</span>
-              <span class="info-tooltip-icon netfree-info" data-tooltip="כשמופעל, מוצגים רק מוצרים עם תמונות פתוחות שנבדקו ואושרו לצפייה באתר המסונן נטפרי" onclick="event.preventDefault();event.stopPropagation()">?</span>
+              <span class="info-tooltip-icon netfree-info" data-tooltip="כשמופעל, החיפוש והבחירות בסרגל הצד מציגים רק מוצרים עם תמונות פתוחות שנבדקו ואושרו לצפייה באתר המסונן נטפרי" onclick="event.preventDefault();event.stopPropagation()">?</span>
             </span>
             <span class="ios-switch">
               <input type="checkbox" id="safeImagesToggle" onchange="onSafeImagesToggle('safeImagesToggle')"/>

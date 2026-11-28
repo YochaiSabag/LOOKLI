@@ -467,6 +467,8 @@ const ACCESSORY_CATEGORIES = ['גומיות', 'גומייה', 'אקססוריז'
 // חריגים: אביזרים (אין להם מידות מטבעם) ו-LICHI (הזמנות סגורות באתר - חסר מידע, לא אזל).
 // המוצר לא נמחק מה-DB וחוזר להופיע מעצמו כשחוזרת אליו מידה. עמודי מוצר, מועדפים והתראות לא מושפעים.
 const IN_STOCK_SQL = `(array_length(sizes,1) > 0 OR store = 'LICHI' OR category IN (${ACCESSORY_CATEGORIES.map(c => `'${c.replace(/'/g,"''")}'`).join(', ')}))`;
+// סינון משותף למיילים השבועיים: רק מוצרים גלויים, במלאי, לא ילדים, מחיר תקין
+const EMAIL_OK_SQL = `(banned IS NOT TRUE) AND (hidden_stale IS NOT TRUE) AND (is_kids IS NOT TRUE) AND (low_priority IS NOT TRUE) AND price > 0 AND ${IN_STOCK_SQL}`;
 
 const shippingInfo = {
   'MEKIMI': { cost: 25, threshold: 300 },
@@ -1068,7 +1070,9 @@ app.get('/api/popup-picks', async (req, res) => {
         AND (original_price - price) / original_price >= 0.20 AND (original_price - price) / original_price <= 0.70
         ORDER BY (original_price - price) / original_price DESC, id DESC LIMIT 60`),
       pool.query(`SELECT ${cols} FROM products WHERE ${baseWhere}
-        AND first_seen >= NOW() - INTERVAL '14 days' ORDER BY first_seen DESC, id DESC LIMIT 60`),
+        AND first_seen >= NOW() - INTERVAL '14 days'
+        AND NOT (original_price IS NOT NULL AND original_price > price * 1.10)
+        ORDER BY first_seen DESC, id DESC LIMIT 60`),
       pool.query(popularSql(30)),
     ]);
     let popularRows = popular30.rows;
@@ -4492,6 +4496,8 @@ app.get('/api/cron/new-products-email', async (req, res) => {
       FROM products
       WHERE first_seen >= NOW() - INTERVAL '7 days'
         AND store IS NOT NULL
+        AND ${EMAIL_OK_SQL}
+        AND NOT (original_price IS NOT NULL AND original_price > price * 1.10)
       GROUP BY store
       ORDER BY count DESC
     `);
@@ -4507,6 +4513,8 @@ app.get('/api/cron/new-products-email', async (req, res) => {
         SELECT id, title, price, original_price, image_url, images, store, category
         FROM products
         WHERE store = $1 AND first_seen >= NOW() - INTERVAL '7 days'
+          AND ${EMAIL_OK_SQL}
+          AND NOT (original_price IS NOT NULL AND original_price > price * 1.10)
         ORDER BY first_seen DESC
         LIMIT 12
       `, [row.store]);
@@ -4711,6 +4719,7 @@ app.get('/api/cron/price-drop-email', async (req, res) => {
         AND price > 0
         AND original_price > price * 1.10
         AND store IS NOT NULL
+        AND ${EMAIL_OK_SQL}
       GROUP BY store
       ORDER BY count DESC
     `);
@@ -4729,6 +4738,7 @@ app.get('/api/cron/price-drop-email', async (req, res) => {
           AND price_dropped_at >= NOW() - INTERVAL '7 days'
           AND original_price IS NOT NULL
           AND original_price > price * 1.10
+          AND ${EMAIL_OK_SQL}
         ORDER BY (original_price - price) / original_price DESC
         LIMIT 12
       `, [row.store]);

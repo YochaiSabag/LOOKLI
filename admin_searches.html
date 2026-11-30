@@ -37,6 +37,10 @@ td.n,th.n{text-align:center}
 .zero{color:var(--red)}
 .muted{color:var(--muted)}
 .note{font-size:12px;color:var(--muted);margin-top:16px}
+.card.full{margin-bottom:16px}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{color:var(--text)}
+tr.dayrow td{background:var(--surface2);font-weight:700;font-size:12px;padding:8px;border-bottom:1px solid var(--border)}
 </style>
 </head>
 <body>
@@ -44,14 +48,15 @@ td.n,th.n{text-align:center}
   <div class="header">
     <div class="logo">LOOKLI</div>
     <nav class="nav">
-      <a href="/admin/analytics">אנליטיקס</a>
-      <a href="/admin/searches" class="active">חיפושים</a>
-      <a href="/admin/sponsored">ממומן</a>
-      <a href="/admin/ads">מודעות</a>
-      <a href="/admin/tagger">טאגר</a>
-      <a href="/admin/tasks">משימות</a>
-      <a href="/admin/config">הגדרות</a>
-      <a href="/admin/newsletter">ניוזלטר</a>
+      <a href="/admin/analytics">📊 אנליטיקס</a>
+      <a href="/admin/searches" class="active">🔍 חיפושים</a>
+      <a href="/admin/sponsored">🎯 ממומן</a>
+      <a href="/admin/ads">📋 מודעות</a>
+      <a href="/admin/pricing">📈 תמחור פרסום</a>
+      <a href="/admin/tagger">🏷️ טאגר</a>
+      <a href="/admin/tasks">✅ משימות</a>
+      <a href="/admin/config">⚙️ הגדרות</a>
+      <a href="/admin/newsletter">📧 ניוזלטר</a>
       <a href="/" target="_blank">אתר</a>
     </nav>
   </div>
@@ -71,10 +76,59 @@ td.n,th.n{text-align:center}
 <script>
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
 function fmt(n){return Number(n||0).toLocaleString('he-IL')}
-function table(cols,rows){
-  if(!rows.length)return '<div class="muted">אין נתונים עדיין</div>';
-  return '<table><thead><tr>'+cols.map(c=>'<th class="'+(c.n?'n':'')+'">'+c.h+'</th>').join('')+'</tr></thead><tbody>'+
-    rows.map(r=>'<tr>'+cols.map(c=>'<td class="'+(c.n?'n':'')+'">'+c.f(r)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+// ---- טבלאות עם מיון בלחיצה על כותרת (ברירת מחדל: הסדר שהשרת החזיר) ----
+const TBL={};
+function cellVal(c,r){return c.k?c.k(r):null}
+function sortRows(rows,c,dir){
+  const a=rows.map((r,i)=>({r,i,v:cellVal(c,r)}));
+  a.sort((x,y)=>{
+    const xv=x.v,yv=y.v;
+    if(xv==null&&yv==null)return x.i-y.i;
+    if(xv==null)return 1; if(yv==null)return -1;
+    let d=(typeof xv==='number'&&typeof yv==='number')?xv-yv:String(xv).localeCompare(String(yv),'he');
+    return d?d*dir:x.i-y.i;
+  });
+  return a.map(o=>o.r);
+}
+function tableHTML(id){
+  const T=TBL[id],cols=T.cols;
+  if(!T.rows.length)return '<div class="muted">אין נתונים עדיין</div>';
+  const head='<thead><tr>'+cols.map((c,ci)=>{
+    const sortable=!!c.k;
+    const mark=(T.sort&&T.sort.ci===ci)?(T.sort.dir>0?' ▲':' ▼'):'';
+    return '<th class="'+(c.n?'n':'')+(sortable?' sortable':'')+'"'+(sortable?' onclick="sortTable(\''+id+'\','+ci+')" title="לחצי למיון"':'')+'>'+c.h+mark+'</th>';
+  }).join('')+'</tr></thead>';
+  const rowHTML=r=>'<tr>'+cols.map(c=>'<td class="'+(c.n?'n':'')+'">'+c.f(r)+'</td>').join('')+'</tr>';
+  let body='';
+  const sc=T.sort?cols[T.sort.ci]:null;
+  if(T.groupBy){
+    // הפרדה בין ימים; המיון חל בתוך כל יום
+    const groups=[];const idx={};
+    T.rows.forEach(r=>{const g=T.groupBy(r);if(!(g in idx)){idx[g]=groups.length;groups.push({g,rows:[]})}groups[idx[g]].rows.push(r)});
+    groups.forEach(gr=>{
+      const rows=sc?sortRows(gr.rows,sc,T.sort.dir):gr.rows;
+      body+='<tr class="dayrow"><td colspan="'+cols.length+'">'+esc(T.groupLabel(gr.g))+' <span class="muted">('+gr.rows.length+' חיפושים)</span></td></tr>'+rows.map(rowHTML).join('');
+    });
+  }else{
+    const rows=sc?sortRows(T.rows,sc,T.sort.dir):T.rows;
+    body=rows.map(rowHTML).join('');
+  }
+  return '<table>'+head+'<tbody>'+body+'</tbody></table>';
+}
+function sortTable(id,ci){
+  const T=TBL[id];
+  if(T.sort&&T.sort.ci===ci){
+    if(T.sort.dir===-1)T.sort={ci,dir:1};   // לחיצה שנייה: הפוך
+    else T.sort=null;                        // לחיצה שלישית: חזרה לברירת מחדל
+  }else{
+    const c=T.cols[ci];
+    T.sort={ci,dir:(c.n?-1:1)};              // מספרים: מהגדול לקטן קודם; טקסט: א-ב
+  }
+  document.getElementById('tbl-'+id).innerHTML=tableHTML(id);
+}
+function table(id,cols,rows,opts){
+  TBL[id]=Object.assign({cols,rows,sort:null},opts||{});
+  return '<div id="tbl-'+id+'">'+tableHTML(id)+'</div>';
 }
 function bars(items,labelFn){
   if(!items.length)return '<div class="muted">אין נתונים עדיין</div>';
@@ -82,6 +136,8 @@ function bars(items,labelFn){
   return '<div class="bars">'+items.map(i=>'<div class="bar" style="height:'+Math.round(i.v/max*100)+'%" title="'+esc(i.t)+': '+i.v+'"></div>').join('')+'</div>'+
     '<div class="lbls">'+items.map(i=>'<span>'+esc(labelFn(i))+'</span>').join('')+'</div>';
 }
+const DOW=['ראשון','שני','שלישי','רביעי','חמישי','שישי','שבת'];
+function dayLabel(g){const p=g.split('-');const d=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));return 'יום '+DOW[d.getUTCDay()]+', '+p[2]+'/'+p[1]+'/'+p[0]}
 async function load(){
   const days=document.getElementById('days').value;
   document.getElementById('status').textContent='טוען...';
@@ -92,21 +148,29 @@ async function load(){
     const t=d.totals;
     const zeroPct=t.searches?Math.round(t.zero/t.searches*100):0;
     const perVisitor=t.visitors?(t.searches/t.visitors).toFixed(1):'0';
+    // 1. מדדים עליונים
     let h='<div class="kpis">'+
       '<div class="kpi"><div class="v">'+fmt(t.searches)+'</div><div class="l">חיפושים</div></div>'+
       '<div class="kpi"><div class="v">'+fmt(t.visitors)+'</div><div class="l">מבקרים מחפשים (אנונימי)</div></div>'+
       '<div class="kpi"><div class="v">'+perVisitor+'</div><div class="l">חיפושים למבקר</div></div>'+
       '<div class="kpi"><div class="v '+(zeroPct>=15?'zero':'')+'">'+zeroPct+'%</div><div class="l">חיפושים בלי תוצאות ('+fmt(t.zero)+')</div></div></div>';
+    // 2. החיפושים האחרונים - למעלה, עם הפרדה בין ימים
+    h+='<div class="card full"><h3>החיפושים האחרונים <span class="muted">(לחצי על כותרת עמודה כדי למיין)</span></h3>'+table('recent',[
+      {h:'שעה',k:r=>r.hm,f:r=>esc(r.hm)},
+      {h:'חיפוש',k:r=>r.query,f:r=>esc(r.query)},
+      {h:'תוצאות',n:1,k:r=>r.result_count,f:r=>r.result_count===0?'<span class="zero">0</span>':fmt(r.result_count)},
+      {h:'מבקר',k:r=>r.v,f:r=>'<span class="muted">'+esc(r.v)+'</span>'+(r.uid?' (משתמש '+esc(r.uid)+')':'')}],d.recent,{groupBy:r=>r.day,groupLabel:dayLabel})+'</div>';
+    // 3. שאר הנתונים
+    h+='<div class="grid"><div class="card"><h3>החיפושים הדומיננטיים</h3>'+table('top',[
+      {h:'חיפוש',k:r=>r.q,f:r=>esc(r.q)},{h:'פעמים',n:1,k:r=>r.n,f:r=>fmt(r.n)},{h:'מבקרים',n:1,k:r=>r.visitors,f:r=>fmt(r.visitors)},{h:'תוצאות (ממוצע)',n:1,k:r=>r.avg_results,f:r=>r.avg_results==null?'':fmt(r.avg_results)}],d.top)+'</div>'+
+      '<div class="card"><h3>חיפושים בלי תוצאות</h3>'+table('zero',[
+      {h:'חיפוש',k:r=>r.q,f:r=>'<span class="zero">'+esc(r.q)+'</span>'},{h:'פעמים',n:1,k:r=>r.n,f:r=>fmt(r.n)},{h:'מבקרים',n:1,k:r=>r.visitors,f:r=>fmt(r.visitors)}],d.zero)+'</div></div>';
+    h+='<div class="card full"><h3>המבקרים שחיפשו הכי הרבה</h3>'+table('visitors',[
+      {h:'מבקר',k:r=>r.v,f:r=>'<span class="muted">'+esc(r.v)+'</span>'+(r.uid?' (משתמש '+esc(r.uid)+')':'')},
+      {h:'חיפושים',n:1,k:r=>r.n,f:r=>fmt(r.n)},{h:'חיפושים שונים',n:1,k:r=>r.uq,f:r=>fmt(r.uq)},{h:'אחרון',k:r=>r.last,f:r=>esc(r.last)}],d.visitors)+'</div>';
+    // 4. גרפים - בתחתית
     h+='<div class="grid"><div class="card"><h3>חיפושים לפי יום</h3>'+bars(d.daily.map(x=>({t:x.d,v:Number(x.n)})),i=>i.t.slice(8))+'</div>'+
        '<div class="card"><h3>חיפושים לפי שעה ביום (שעון ישראל)</h3>'+bars(d.hourly.map(x=>({t:x.h+':00',v:Number(x.n)})),i=>i.t.split(':')[0])+'</div></div>';
-    h+='<div class="grid"><div class="card"><h3>החיפושים הדומיננטיים</h3>'+table([
-      {h:'חיפוש',f:r=>esc(r.q)},{h:'פעמים',n:1,f:r=>fmt(r.n)},{h:'מבקרים',n:1,f:r=>fmt(r.visitors)},{h:'תוצאות (ממוצע)',n:1,f:r=>r.avg_results==null?'':fmt(r.avg_results)}],d.top)+'</div>'+
-      '<div class="card"><h3>חיפושים בלי תוצאות</h3>'+table([
-      {h:'חיפוש',f:r=>'<span class="zero">'+esc(r.q)+'</span>'},{h:'פעמים',n:1,f:r=>fmt(r.n)},{h:'מבקרים',n:1,f:r=>fmt(r.visitors)}],d.zero)+'</div></div>';
-    h+='<div class="grid"><div class="card"><h3>המבקרים שחיפשו הכי הרבה</h3>'+table([
-      {h:'מזהה',f:r=>'<span class="muted">'+esc(r.v)+'</span>'+(r.uid?' (משתמש '+esc(r.uid)+')':'')},{h:'חיפושים',n:1,f:r=>fmt(r.n)},{h:'חיפושים שונים',n:1,f:r=>fmt(r.uq)},{h:'אחרון',f:r=>esc(r.last)}],d.visitors)+'</div>'+
-      '<div class="card"><h3>החיפושים האחרונים</h3>'+table([
-      {h:'מתי',f:r=>esc(r.t)},{h:'חיפוש',f:r=>esc(r.query)},{h:'תוצאות',n:1,f:r=>r.result_count===0?'<span class="zero">0</span>':fmt(r.result_count)},{h:'מבקר',f:r=>'<span class="muted">'+esc(r.v)+'</span>'}],d.recent)+'</div></div>';
     document.getElementById('content').innerHTML=h;
     document.getElementById('status').textContent='';
   }catch(e){

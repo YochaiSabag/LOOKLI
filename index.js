@@ -3791,7 +3791,7 @@ app.get('/api/admin/search-stats', adminAuth, async (req, res) => {
       q(`SELECT to_char(${IL}, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM search_log WHERE ${W} GROUP BY 1 ORDER BY 1`),
       q(`SELECT EXTRACT(HOUR FROM ${IL})::int AS h, COUNT(*)::int AS n FROM search_log WHERE ${W} GROUP BY 1 ORDER BY 1`),
       q(`SELECT LEFT(visitor_hash, 6) AS v, MAX(user_id) AS uid, COUNT(*)::int AS n, COUNT(DISTINCT query_norm)::int AS uq, to_char(MAX(${IL}), 'MM-DD HH24:MI') AS last FROM search_log WHERE ${W} AND visitor_hash IS NOT NULL GROUP BY visitor_hash ORDER BY n DESC LIMIT 20`),
-      q(`SELECT to_char(${IL}, 'MM-DD HH24:MI') AS t, query, result_count, LEFT(visitor_hash, 6) AS v FROM search_log WHERE ${W} ORDER BY id DESC LIMIT 60`)
+      q(`SELECT to_char(${IL}, 'YYYY-MM-DD') AS day, to_char(${IL}, 'HH24:MI') AS hm, query, result_count, LEFT(visitor_hash, 6) AS v, user_id AS uid FROM search_log WHERE ${W} ORDER BY id DESC LIMIT 300`)
     ]);
     res.json({ totals: totals[0], top, zero, daily, hourly, visitors, recent });
   } catch (err) {

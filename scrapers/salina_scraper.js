@@ -16,7 +16,7 @@ await db.connect();
 console.log('🚀 Salina Fashion Scraper');
 
 import { loadScraperConfig } from './scraper_utils.js';
-const { normalizeColor, unknownColors, shouldSkip, detectCategory, detectStyle, detectFit, detectFabric, detectPattern, detectDesignDetails } = await loadScraperConfig(db);
+const { normalizeColor, unknownColors, shouldSkip, detectCategory, detectStyle, detectFit, detectFabric, detectPattern, detectDesignDetails, reportScraperFinished } = await loadScraperConfig(db);
 
 const sizeMapping = {
   'Y': ['XS'], '0': ['S'], '1': ['M'], '2': ['L'], '3': ['XL'], '4': ['XXL'], '5': ['XXXL'],
@@ -654,14 +654,34 @@ try {
 
   const MAX_PRODUCTS = parseInt(process.env.SCRAPER_MAX_PRODUCTS) || 99999;
   let ok = 0, fail = 0;
+  const savedUrls = [];
   for (let i = 0; i < Math.min(urls.length, MAX_PRODUCTS); i++) {
     console.log(`\n[${i + 1}/${Math.min(urls.length, MAX_PRODUCTS)}]`);
     const p = await scrapeProduct(page, urls[i]);
-    if (p) { await saveProduct(p); ok++; } else fail++;
+    if (p) { await saveProduct(p); ok++; if (p.url) savedUrls.push(p.url); } else fail++;
     await page.waitForTimeout(500);
   }
 
   console.log(`\n${'='.repeat(50)}\n🏁 Done: ✅ ${ok} | ❌ ${fail}\n${'='.repeat(50)}`);
+  // ── דווח אילו מוצרים נמצאו — מסתיר מוצרים שירדו מהאתר אחרי 3 הרצות רצופות ──
+  // (עד עכשיו הסורק הזה לא דיווח, ולכן מוצרים שנמחקו מהחנות נשארו באתר שלנו לנצח)
+  const foundUrls = [...new Set([...urls, ...savedUrls])];
+  if (urls.length === 0) {
+    console.log('⚠️ לא נאספה אף כתובת מוצר — דילוג על reportScraperFinished למניעת הסתרה שגויה');
+  } else if (urls.length > MAX_PRODUCTS) {
+    console.log('🧪 ריצה חלקית (SCRAPER_MAX_PRODUCTS) — דילוג על reportScraperFinished');
+  } else if (fail > urls.length * 0.5 && urls.length > 10) {
+    console.log(`⚠️ יחס כישלונות גבוה (${fail}/${urls.length}) — דילוג על reportScraperFinished למניעת הסתרה שגויה`);
+  } else {
+    const dbCountResult = await db.query(`SELECT COUNT(*) as c FROM products WHERE store='SALINA' AND (banned IS NULL OR banned = false) AND (hidden_stale IS NULL OR hidden_stale = false)`);
+    const dbCount = parseInt(dbCountResult.rows[0].c) || 0;
+    if (dbCount > 0 && foundUrls.length < dbCount * 0.4) {
+      console.log(`⚠️ נאספו רק ${foundUrls.length} כתובות מתוך ${dbCount} מוצרים פעילים ב-DB (פחות מ-40%) — נראה כמו איסוף חלקי, דילוג על reportScraperFinished`);
+    } else {
+      await reportScraperFinished(db, 'SALINA', foundUrls);
+    }
+  }
+
   await runHealthCheck();
 
 } finally {

@@ -1454,6 +1454,7 @@
         <h4>ניווט</h4>
         <a href="/">דף הבית</a>
         <a href="#" onclick="event.preventDefault();openWhatsNew()">מה חדש</a>
+        <a href="#" onclick="event.preventDefault();openPicksPopup()">פופאפ נתונים</a>
         <a href="/about">אודות</a>
         <a href="/contact">צור קשר</a>
         <a href="/contact?type=bug">דיווח על בעיה</a>
@@ -5246,9 +5247,12 @@ const PICKSPOPUP_CONFIG = {
   // מתעלם מהגבלת הימים ומחלון פתוח, לא נרשם בסטטיסטיקה ולא נשמר כ"הוצג"
   const PREVIEW = new URLSearchParams(location.search).get('picks');
 
+  // MANUAL = נפתח ידנית מהפוטר ("פופאפ נתונים"): מתעלם מהגבלת הימים ומחלון פתוח, ולא משנה את מצב "הוצג/נסגר" האוטומטי
+  let MANUAL = false;
+  let suppressedAuto = false;
   try {
     const last = localStorage.getItem(STORAGE_KEY);
-    if (!PREVIEW && last && (Date.now() - parseInt(last)) / 86400000 < PICKSPOPUP_CONFIG.daysBeforeShowAgain) return;
+    if (!PREVIEW && last && (Date.now() - parseInt(last)) / 86400000 < PICKSPOPUP_CONFIG.daysBeforeShowAgain) suppressedAuto = true;
   } catch(e) {}
 
   function track(key){
@@ -5308,16 +5312,16 @@ const PICKSPOPUP_CONFIG = {
     document.body.appendChild(el);
     // הפופאפ נסגר רק באיקס (או בכפתור "לכל המוצרים") - לא בלחיצה על הרקע ולא בלחיצה על מוצר
     let shows = 0;
-    if (!PREVIEW) {
+    if (!PREVIEW && !MANUAL) {
       try { shows = parseInt(localStorage.getItem(SHOWS_KEY) || '0') || 0; localStorage.setItem(SHOWS_KEY, String(shows + 1)); localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch(e) {}
     }
-    let startIdx = PICKSPOPUP_CONFIG.rotateDefaultTab ? shows % tabsAvail.length : 0;
+    let startIdx = (PICKSPOPUP_CONFIG.rotateDefaultTab && !MANUAL) ? shows % tabsAvail.length : 0;
     const wanted = tabsAvail.findIndex(t => t.key === PREVIEW);
     if (wanted >= 0) startIdx = wanted;
     renderTab(tabsAvail[startIdx].key, false);
     window.__picksPopupOpen = true;
     requestAnimationFrame(() => { dim.classList.add('show'); el.classList.add('show'); });
-    track('picks_shown');
+    track(MANUAL ? 'picks_footer' : 'picks_shown');
   }
 
   window.pickspopupTab = function(key){ renderTab(key, true); };
@@ -5327,19 +5331,20 @@ const PICKSPOPUP_CONFIG = {
     if (typeof openProduct === 'function') openProduct(id);
   };
   window.dismissPicksPopup = function(reason){
-    if (!PREVIEW) { try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch(e) {} }
+    if (!PREVIEW && !MANUAL) { try { localStorage.setItem(STORAGE_KEY, String(Date.now())); } catch(e) {} }
     track(reason === 'cta' ? 'picks_all' : 'picks_close');
     const el = document.getElementById('pickspopupEl');
     const dim = document.getElementById('pickspopupDim');
     if (el) el.classList.remove('show');
     if (dim) dim.classList.remove('show');
     window.__picksPopupOpen = false;
+    MANUAL = false;
     setTimeout(() => { el?.remove(); dim?.remove(); }, 400);
   };
 
   async function tryShow(){
     if (document.getElementById('pickspopupEl')) return;
-    if (!PREVIEW && isBusy()) {
+    if (!PREVIEW && !MANUAL && isBusy()) {
       if (Date.now() - startedAt < PICKSPOPUP_CONFIG.giveUpAfterMs) setTimeout(tryShow, PICKSPOPUP_CONFIG.retryEveryMs);
       return;
     }
@@ -5349,15 +5354,22 @@ const PICKSPOPUP_CONFIG = {
         const r = await fetch('/api/popup-picks?safeImages=' + safe);
         if (!r.ok) return;
         data = await r.json();
-        tabsAvail = PICKSPOPUP_CONFIG.tabs.filter(t => Array.isArray(data[t.key]) && data[t.key].length >= (PREVIEW ? 1 : 4));
+        tabsAvail = PICKSPOPUP_CONFIG.tabs.filter(t => Array.isArray(data[t.key]) && data[t.key].length >= (PREVIEW ? 1 : MANUAL ? 2 : 4));
       }
       if (!tabsAvail.length) return;
-      if (!PREVIEW && isBusy()) { setTimeout(tryShow, PICKSPOPUP_CONFIG.retryEveryMs); return; }
+      if (!PREVIEW && !MANUAL && isBusy()) { setTimeout(tryShow, PICKSPOPUP_CONFIG.retryEveryMs); return; }
       build();
     } catch(e) { /* פופאפ המלצות לעולם לא שובר את האתר */ }
   }
 
-  setTimeout(tryShow, PREVIEW ? 1200 : PICKSPOPUP_CONFIG.delayMs);
+  // פתיחה ידנית מקישור "פופאפ נתונים" בפוטר
+  window.openPicksPopup = function(){
+    if (document.getElementById('pickspopupEl')) return;
+    MANUAL = true;
+    tryShow().finally(() => { if (!document.getElementById('pickspopupEl')) MANUAL = false; });
+  };
+
+  if (!suppressedAuto) setTimeout(tryShow, PREVIEW ? 1200 : PICKSPOPUP_CONFIG.delayMs);
 })();
 </script>
 </body>

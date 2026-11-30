@@ -23,7 +23,7 @@ console.log('🚀 Avivit Weizman Scraper — גרסת HTTP ישיר דרך פר�
 
 // טוען config מ-DB דרך scraper_utils
 import { loadScraperConfig, getProxyConfig } from './scraper_utils.js';
-const { normalizeColor, normalizeColorFromTitle, unknownColors, shouldSkip, detectCategory, detectStyle, detectFit, detectFabric, detectPattern, detectDesignDetails } = await loadScraperConfig(db);
+const { normalizeColor, normalizeColorFromTitle, unknownColors, shouldSkip, detectCategory, detectStyle, detectFit, detectFabric, detectPattern, detectDesignDetails, reportScraperFinished } = await loadScraperConfig(db);
 
 const BASE = 'https://avivit-weizman.co.il';
 
@@ -577,6 +577,25 @@ try {
   }
 
   console.log(`\n${'='.repeat(50)}\n🏁 Done: ✅ ${ok} | ❌ ${fail}\n${'='.repeat(50)}`);
+  // ── דווח אילו מוצרים נמצאו — מסתיר מוצרים שירדו מהאתר אחרי 3 הרצות רצופות ──
+  // (עד עכשיו אביבית לא דיווחה, ולכן מוצרים שנמחקו מהחנות נשארו באתר שלנו לנצח, כולל קישור שמחזיר 404)
+  const savedUrls = [...grouped.values()].map(p => p.url).filter(Boolean);
+  if (urls.length === 0) {
+    console.log('⚠️ לא נאספה אף כתובת מוצר — דילוג על reportScraperFinished למניעת הסתרה שגויה');
+  } else if (urls.length > MAX_PRODUCTS) {
+    console.log('🧪 ריצה חלקית (SCRAPER_MAX_PRODUCTS) — דילוג על reportScraperFinished');
+  } else if (fail > urls.length * 0.5 && urls.length > 10) {
+    console.log(`⚠️ יחס כישלונות גבוה (${fail}/${urls.length}) — דילוג על reportScraperFinished למניעת הסתרה שגויה`);
+  } else {
+    const dbCountResult = await db.query(`SELECT COUNT(*) as c FROM products WHERE store='AVIVIT' AND (banned IS NULL OR banned = false) AND (hidden_stale IS NULL OR hidden_stale = false)`);
+    const dbCount = parseInt(dbCountResult.rows[0].c) || 0;
+    if (dbCount > 0 && savedUrls.length < dbCount * 0.4) {
+      console.log(`⚠️ נשמרו רק ${savedUrls.length} מוצרים מתוך ${dbCount} פעילים ב-DB (פחות מ-40%) — נראה כמו איסוף חלקי, דילוג על reportScraperFinished`);
+    } else {
+      await reportScraperFinished(db, 'AVIVIT', savedUrls);
+    }
+  }
+
   await runHealthCheck(ok, fail);
 
 } finally {

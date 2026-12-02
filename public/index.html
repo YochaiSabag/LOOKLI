@@ -1496,23 +1496,64 @@
 <script>
 let activeStyle="",activeFit="",activeStore="",activeColor="",activeCategory="",activeDiscount="",activeFabric="",activePattern="",activeSize="",activeDesign="";
 let activeColors=[],activeCategories=[],activeSizes=[],activeStyles=[],activeFits=[],activeFabrics=[];
+// ── טעינת תמונות עמידה ──
+// כשל טעינה חד-פעמי (עומס, רשת, חנות שמגבילה בקשות) כבר לא הופך ל"תמונה לא זמינה" קבוע:
+// 1) מעבר מגודל מוקטן (thumbUrl) לתמונת המקור, 2) ניסיון חוזר אחרי 1.2 שניות,
+// 3) ניסיון דרך שרת הפרוקסי שלנו (/img) אחרי 2.5 שניות, 4) רק אז הודעת שגיאה עם אפשרות ללחוץ ולנסות שוב.
+// כשלים והצלחות אחרי ניסיון חוזר נספרים (img_fail_final / img_retry_ok לפי דומיין) לצורך אבחון באדמין.
+let _imgBeaconCount = 0;
+function _imgHost(u){ try { return new URL(u, location.href).hostname.replace(/^www\./,''); } catch(e){ return 'unknown'; } }
+function _imgAbs(u){ try { return new URL(u, location.href).href; } catch(e){ return u; } }
+function _imgBeacon(key){
+  if (_imgBeaconCount >= 12) return;
+  _imgBeaconCount++;
+  try { navigator.sendBeacon('/api/interest-click', new Blob([JSON.stringify({ key: String(key).slice(0,100) })], { type: 'application/json' })); } catch(e) {}
+}
 function handleImgError(img){
   console.warn('[IMG FAIL]', img.src);
-  // ניסיון גיבוי: אם זו תמונת כרטיסייה עם URL מקורי שמור (data-orig) שעדיין לא ניסינו —
-  // כנראה שנחשנו גודל תמונה (thumbUrl) שלא קיים בפועל אצל החנות. ננסה את המקור לפני שנוותר.
+  if (!img.isConnected) return;
   var orig = img.getAttribute('data-orig');
-  if (orig && !img.dataset.triedOrig) {
+  var host = _imgHost(orig || img.src);
+  if (!img.dataset.imgWatch) {
+    img.dataset.imgWatch = '1';
+    img.addEventListener('load', function(){
+      if (parseInt(img.dataset.imgRetry || '0') > 0) _imgBeacon('img_retry_ok:' + host + ':' + (img.dataset.imgVia || 'direct'));
+    });
+  }
+  // שלב 1: אם נחשה גודל תמונה (thumbUrl) שלא קיים בפועל אצל החנות - מנסים מיד את המקור
+  if (orig && !img.dataset.triedOrig && _imgAbs(img.src) !== _imgAbs(orig)) {
     img.dataset.triedOrig = '1';
     img.src = orig;
     return;
   }
+  img.dataset.triedOrig = '1';
+  // שלבים 2-3: ניסיון חוזר ישיר, ואז דרך הפרוקסי
+  var n = parseInt(img.dataset.imgRetry || '0');
+  if (n < 2) {
+    img.dataset.imgRetry = String(n + 1);
+    setTimeout(function(){
+      if (!img.isConnected) return;
+      var base = orig || img.src;
+      if (n === 1 && /^https?:/i.test(base)) { img.dataset.imgVia = 'proxy'; img.src = '/img?url=' + encodeURIComponent(base); }
+      else { img.src = img.src; }
+    }, n === 0 ? 1200 : 2500);
+    return;
+  }
+  // שלב 4: כישלון סופי
+  _imgBeacon('img_fail_final:' + host);
   img.style.display='none';
   var w=img.closest('.img-wrap');
   if(w&&!w.querySelector('.img-err')){
     var d=document.createElement('div');
     d.className='img-err';
-    d.style.cssText='position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#b8a3ae;font-size:13px;gap:6px;background:#f7f2f4';
-    d.innerHTML='<span style="font-size:26px">🚫</span><span>תמונה לא זמינה כרגע</span>';
+    d.style.cssText='position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#b8a3ae;font-size:13px;gap:6px;background:#f7f2f4;cursor:pointer';
+    d.innerHTML='<span style="font-size:26px">🚫</span><span>תמונה לא זמינה כרגע</span><span style="font-size:11px;opacity:.8">לחצי לניסיון נוסף</span>';
+    d.addEventListener('click', function(e){
+      e.stopPropagation(); e.preventDefault();
+      d.remove(); img.style.display='';
+      img.dataset.imgRetry='0'; delete img.dataset.imgVia;
+      img.src = orig || img.src;
+    });
     w.appendChild(d);
   }
 }
@@ -2647,11 +2688,11 @@ function renderProducts(products,append=false,containerId='grid'){
 
       let carouselHTML='';
       if(images.length>1){
-        const slides=thumbImages.slice(0,6).map((img,si)=>`<div class="carousel-slide"><img src="${escapeHtml(img)}" data-orig="${escapeHtml(images[si]||img)}" alt="${escapeHtml(p.title||'')} - תמונה ${si+1}" ${si===0&&cardIndex<4?'fetchpriority="high"':'loading="lazy"'} onerror="handleImgError(this)">\u200B</div>`).join('');
+        const slides=thumbImages.slice(0,6).map((img,si)=>`<div class="carousel-slide"><img referrerpolicy="no-referrer" src="${escapeHtml(img)}" data-orig="${escapeHtml(images[si]||img)}" alt="${escapeHtml(p.title||'')} - תמונה ${si+1}" ${si===0&&cardIndex<4?'fetchpriority="high"':'loading="lazy"'} onerror="handleImgError(this)">\u200B</div>`).join('');
         const dots=thumbImages.slice(0,6).map((_,i)=>`<span class="carousel-dot${i===0?' active':''}" onclick="event.stopPropagation();goToSlide(this,${i})"></span>`).join('');
         carouselHTML=`<div class="carousel" data-index="0"><div class="carousel-inner">${slides}</div><div class="carousel-dots">${dots}</div><button class="carousel-nav carousel-prev" onclick="event.stopPropagation();carouselNav(this,-1)" aria-label="הקודם">‹</button><button class="carousel-nav carousel-next" onclick="event.stopPropagation();carouselNav(this,1)" aria-label="הבא">›</button></div>`;
       }else if(images.length===1){
-        carouselHTML=`<img src="${escapeHtml(thumbImages[0])}" data-orig="${escapeHtml(images[0]||thumbImages[0])}" alt="${escapeHtml((p.title||'')+' - '+(p.store||'')+' | LOOKLI')}" width="300" height="400" style="width:100%;height:100%;object-fit:cover" ${cardIndex<4?'fetchpriority="high"':'loading="lazy"'} onerror="handleImgError(this)">`;
+        carouselHTML=`<img referrerpolicy="no-referrer" src="${escapeHtml(thumbImages[0])}" data-orig="${escapeHtml(images[0]||thumbImages[0])}" alt="${escapeHtml((p.title||'')+' - '+(p.store||'')+' | LOOKLI')}" width="300" height="400" style="width:100%;height:100%;object-fit:cover" ${cardIndex<4?'fetchpriority="high"':'loading="lazy"'} onerror="handleImgError(this)">`;
       }else{carouselHTML=`<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#ccc;font-size:12px">אין תמונה</div>`}
 
       let colorDotsHTML='';
@@ -3043,11 +3084,11 @@ async function openProduct(id){
     if(modalImages.length){
       const mainImg = new Image();
       mainImg.onload = () => {
-        document.getElementById("modalCarouselInner").innerHTML=modalImages.map((img,i)=>`<div class="gallery-carousel-slide"><img src="${escapeHtml(img)}" alt="" loading="${i===0?'eager':'lazy'}"></div>`).join('');
+        document.getElementById("modalCarouselInner").innerHTML=modalImages.map((img,i)=>`<div class="gallery-carousel-slide"><img referrerpolicy="no-referrer" src="${escapeHtml(img)}" alt="" loading="${i===0?'eager':'lazy'}" onerror="handleImgError(this)"></div>`).join('');
         document.getElementById("modalDots").innerHTML=modalImages.map((_,i)=>`<button class="gallery-dot${i===0?' active':''}" onclick="goToModalSlide(${i})"></button>`).join('');
         // שלב 3 — תמונות משנה (אחרי התמונה הראשית)
         setTimeout(()=>{
-          document.getElementById("modalThumbs").innerHTML=modalImages.map((img,i)=>`<div class="gallery-thumb${i===0?' active':''}" onclick="goToModalSlide(${i})"><img src="${escapeHtml(img)}" loading="lazy"></div>`).join('');
+          document.getElementById("modalThumbs").innerHTML=modalImages.map((img,i)=>`<div class="gallery-thumb${i===0?' active':''}" onclick="goToModalSlide(${i})"><img referrerpolicy="no-referrer" src="${escapeHtml(img)}" loading="lazy"></div>`).join('');
         }, 100);
       };
       mainImg.src = modalImages[0];
@@ -5277,7 +5318,7 @@ const PICKSPOPUP_CONFIG = {
       : escapeHtml(p.store || '');
     return `<div class="pk-card" onclick="pickspopupOpenProduct(${Number(p.id)},'${tabKey}')">
       ${onSale ? `<div class="pk-badge">${disc}%-</div>` : ''}
-      <img class="pk-img" src="${escapeHtml(img)}" alt="${escapeHtml(p.title || '')}" loading="lazy"/>
+      <img class="pk-img" referrerpolicy="no-referrer" src="${escapeHtml(img)}" alt="${escapeHtml(p.title || '')}" loading="lazy"/>
       <div class="pk-info">
         <div class="pk-store">${storeHTML}</div>
         <div class="pk-title">${escapeHtml(p.title || '')}</div>

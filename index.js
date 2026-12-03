@@ -261,6 +261,7 @@ app.get("/sitemap.xml", async (req, res) => {
       { loc: `${base}/about`, priority: '0.5', changefreq: 'monthly' },
       { loc: `${base}/contact`, priority: '0.5', changefreq: 'monthly' },
       { loc: `${base}/advertise`, priority: '0.5', changefreq: 'monthly' },
+      { loc: `${base}/terms`, priority: '0.3', changefreq: 'yearly' },
     ];
 
     const productUrls = products.rows.map(p => {
@@ -298,6 +299,9 @@ app.get("/contact", (req, res) => {
 });
 app.get("/advertise", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "advertise.html"));
+});
+app.get("/terms", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "terms.html"));
 });
 // עמוד מחירים פרטי - לא מקושר משום מקום באתר ולא ב-sitemap, לשליחה ידנית בלבד למי שמבקש
 app.get("/advertise-pricing", (req, res) => {
@@ -361,22 +365,57 @@ app.get("/product/:slug", async (req, res) => {
     const title = product.title || 'מוצר';
     const desc = product.description || `${title} ב-${product.store} — ₪${product.price}`;
     const img = safeEncodeUrl((product.images?.[0]) || product.image_url || '');
-    const url = `${base}/product/${encodeURIComponent(slug)}`;
+    // כתובת קנונית אחת למוצר (לפי כותרת), גם אם הגיעו אליו לפי מספר
+    const canonSlug = titleToSlug(product.title) || slug;
+    const url = `${base}/product/${encodeURIComponent(canonSlug)}`;
+    const imgAbs = (u) => (u && u.startsWith('/')) ? base + u : u;
+    const plainDesc = String(desc).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 160);
 
-    // קרא את ה-index.html והזרק meta tags
+    // קרא את ה-index.html והחלף את תגיות ה-SEO של דף הבית בתגיות של המוצר.
+    // קודם הן רק נוספו, ולכן ב-HTML היו שני title ושתי קבוצות og, וה-canonical הצביע על דף הבית
+    // (גוגל רואה בכך כפילות של דף הבית ועלול לא לאנדקס את דף המוצר).
     const fs = await import('fs');
     let indexHtml = fs.readFileSync(path.join(__dirname, "public", "index.html"), 'utf8');
+    indexHtml = indexHtml
+      .replace(/<link rel="canonical"[^>]*>\s*/i, '')
+      .replace(/<link rel="alternate" hreflang="he-il"[^>]*>\s*/i, '')
+      .replace(/<meta (?:property|name)="(?:og:title|og:description|og:url|og:image|og:image:width|og:image:height|og:image:type|og:type|twitter:card|twitter:title|twitter:description|twitter:image|description)"[^>]*>\s*/gi, '')
+      .replace(/<title>[\s\S]*?<\/title>\s*/i, '');
+    const ldImgs = ((Array.isArray(product.images) && product.images.length) ? product.images : (product.image_url ? [product.image_url] : []))
+      .slice(0, 6).map(u => imgAbs(safeEncodeUrl(u)));
+    const inStock = (Array.isArray(product.sizes) && product.sizes.length > 0) || product.store === 'LICHI';
+    const ld = JSON.stringify({
+      "@context": "https://schema.org/",
+      "@type": "Product",
+      "name": title,
+      "image": ldImgs,
+      "description": plainDesc,
+      "brand": { "@type": "Brand", "name": product.store || '' },
+      "offers": {
+        "@type": "Offer",
+        "url": url,
+        "priceCurrency": "ILS",
+        "price": Number(product.price) || 0,
+        "availability": inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+        "seller": { "@type": "Organization", "name": product.store || '' }
+      }
+    }).replace(/</g, '\\u003c');
     indexHtml = indexHtml.replace(
       '</head>',
-      `<meta property="og:title" content="${escapeHtmlAttr(title)} – LOOKLI"/>
-<meta property="og:description" content="${escapeHtmlAttr(desc.substring(0,200))}"/>
-<meta property="og:image" content="${escapeHtmlAttr(img)}"/>
+      `<link rel="canonical" href="${escapeHtmlAttr(url)}"/>
+<link rel="alternate" hreflang="he-il" href="${escapeHtmlAttr(url)}"/>
+<meta name="description" content="${escapeHtmlAttr(plainDesc)}"/>
+<meta property="og:title" content="${escapeHtmlAttr(title)} – LOOKLI"/>
+<meta property="og:description" content="${escapeHtmlAttr(plainDesc)}"/>
+<meta property="og:image" content="${escapeHtmlAttr(imgAbs(img))}"/>
 <meta property="og:url" content="${escapeHtmlAttr(url)}"/>
 <meta property="og:type" content="product"/>
 <meta name="twitter:card" content="summary_large_image"/>
 <meta name="twitter:title" content="${escapeHtmlAttr(title)} – LOOKLI"/>
-<meta name="twitter:image" content="${escapeHtmlAttr(img)}"/>
+<meta name="twitter:description" content="${escapeHtmlAttr(plainDesc)}"/>
+<meta name="twitter:image" content="${escapeHtmlAttr(imgAbs(img))}"/>
 <title>${escapeHtmlAttr(title)} – LOOKLI</title>
+<script type="application/ld+json" id="product-jsonld">${ld}</script>
 </head>`
     );
     // תוכן אמיתי הנקרא בגוף ה-HTML הגולמי (לא רק meta tags) — כדי שגוגל יראה תוכן ממשי בלי להסתמך על ריצת JS.

@@ -1517,6 +1517,10 @@ function handleImgError(img){
   if (!img.dataset.imgWatch) {
     img.dataset.imgWatch = '1';
     img.addEventListener('load', function(){
+      // תמונה שנטענה (גם באיחור) - מסירים את הודעת "תמונה לא זמינה" אם הוצגה
+      var w0 = img.closest('.img-wrap');
+      var eb = w0 && w0.querySelector('.img-err');
+      if (eb) { eb.remove(); img.style.display = ''; }
       if (parseInt(img.dataset.imgRetry || '0') > 0) _imgBeacon('img_retry_ok:' + host + ':' + (img.dataset.imgVia || 'direct'));
     });
   }
@@ -1536,12 +1540,22 @@ function handleImgError(img){
       var base = orig || img.src;
       if (n === 1 && /^https?:/i.test(base)) { img.dataset.imgVia = 'proxy'; img.src = '/img?url=' + encodeURIComponent(base); }
       else { img.src = img.src; }
-    }, n === 0 ? 1200 : 2500);
+    }, (n === 0 ? 1200 : 2500) + Math.random() * 1500);
     return;
   }
   // שלב 4: כישלון סופי
-  _imgBeacon('img_fail_final:' + host);
+  if (!img.dataset.imgLate) _imgBeacon('img_fail_final:' + host);
   img.style.display='none';
+  // ניסיון אחרון שקט אחרי 10 שניות (כשהעומס ירד) - אם הצליח, ההודעה נעלמת מעצמה
+  if (!img.dataset.imgLate) {
+    img.dataset.imgLate = '1';
+    setTimeout(function(){
+      if (!img.isConnected || img.style.display !== 'none') return;
+      img.dataset.imgRetry = '0'; delete img.dataset.imgVia; delete img.dataset.triedOrig;
+      img.style.display = '';
+      img.src = orig || img.src;
+    }, 10000);
+  }
   var w=img.closest('.img-wrap');
   if(w&&!w.querySelector('.img-err')){
     var d=document.createElement('div');
@@ -2688,7 +2702,7 @@ function renderProducts(products,append=false,containerId='grid'){
 
       let carouselHTML='';
       if(images.length>1){
-        const slides=thumbImages.slice(0,6).map((img,si)=>`<div class="carousel-slide"><img referrerpolicy="no-referrer" src="${escapeHtml(img)}" data-orig="${escapeHtml(images[si]||img)}" alt="${escapeHtml(p.title||'')} - תמונה ${si+1}" ${si===0&&cardIndex<4?'fetchpriority="high"':'loading="lazy"'} onerror="handleImgError(this)">\u200B</div>`).join('');
+        const slides=thumbImages.slice(0,6).map((img,si)=>`<div class="carousel-slide"><img referrerpolicy="no-referrer" ${si===0?'src':'data-src'}="${escapeHtml(img)}" data-orig="${escapeHtml(images[si]||img)}" alt="${escapeHtml(p.title||'')} - תמונה ${si+1}" ${si===0&&cardIndex<4?'fetchpriority="high"':'loading="lazy"'} onerror="handleImgError(this)">\u200B</div>`).join('');
         const dots=thumbImages.slice(0,6).map((_,i)=>`<span class="carousel-dot${i===0?' active':''}" onclick="event.stopPropagation();goToSlide(this,${i})"></span>`).join('');
         carouselHTML=`<div class="carousel" data-index="0"><div class="carousel-inner">${slides}</div><div class="carousel-dots">${dots}</div><button class="carousel-nav carousel-prev" onclick="event.stopPropagation();carouselNav(this,-1)" aria-label="הקודם">‹</button><button class="carousel-nav carousel-next" onclick="event.stopPropagation();carouselNav(this,1)" aria-label="הבא">›</button></div>`;
       }else if(images.length===1){
@@ -2737,7 +2751,23 @@ function renderProducts(products,append=false,containerId='grid'){
   renderChunk();
 }
 
+// שקופיות 2 ומעלה בכרטיסיה נטענות רק כשמתקרבים/נוגעים בכרטיסיה (data-src -> src),
+// כך שבטעינת הדף נטענת תמונה אחת לכל מוצר במקום עד שש, והדף הראשון לא נחנק.
+function hydrateCarousel(carousel){
+  if(!carousel) return;
+  carousel.querySelectorAll('img[data-src]').forEach(function(im){
+    var s=im.getAttribute('data-src');im.removeAttribute('data-src');
+    if(s) im.src=s;
+  });
+}
+(function(){
+  function h(e){var t=e.target;var c=t&&t.closest?t.closest('.carousel'):null;if(c)hydrateCarousel(c);}
+  document.addEventListener('mouseover',h,{passive:true});
+  document.addEventListener('touchstart',h,{passive:true});
+  document.addEventListener('focusin',h);
+})();
 function carouselNav(btn,dir){
+  hydrateCarousel(btn.closest('.carousel'));
   const carousel=btn.closest('.carousel'),inner=carousel.querySelector('.carousel-inner'),slides=carousel.querySelectorAll('.carousel-slide'),dots=carousel.querySelectorAll('.carousel-dot');
   let idx=parseInt(carousel.dataset.index)||0;idx+=dir;if(idx<0)idx=slides.length-1;if(idx>=slides.length)idx=0;
   carousel.dataset.index=idx;inner.style.transform=`translateX(${idx*100}%)`;dots.forEach((d,i)=>d.classList.toggle('active',i===idx));
@@ -2758,6 +2788,7 @@ function initCarouselSwipe(carousel) {
   }, {passive:true});
 }
 function goToSlide(dot,idx){
+  hydrateCarousel(dot.closest('.carousel'));
   const carousel=dot.closest('.carousel'),inner=carousel.querySelector('.carousel-inner'),dots=carousel.querySelectorAll('.carousel-dot');
   carousel.dataset.index=idx;inner.style.transform=`translateX(${idx*100}%)`;dots.forEach((d,i)=>d.classList.toggle('active',i===idx));
 }

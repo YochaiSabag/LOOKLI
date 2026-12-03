@@ -401,29 +401,96 @@ app.get("/health", (req, res) => {
 
 // Image Proxy — מגיש תמונות חיצוניות עם cache (מאיץ נייד)
 // GET /ic?u=URL — proxy בזמן אמת לchemise.co.il (ללא אחסון בDB)
+// ── פרוקסי תמונות: cache בזיכרון + איחוד בקשות זהות + הגבלת בקשות במקביל + timeout ──
+// קודם כל בקשה הורידה שוב את התמונה המלאה מהחנות (בלי cache ובלי הגבלה), ובעומס של דף ראשון
+// עם הרבה חנויות זה גרם לכשלים. עכשיו: אותה תמונה נשמרת בזיכרון (עד 80MB, 24 שעות),
+// בקשות זהות במקביל מתאחדות לבקשה אחת, ולחנויות פונים עד 6 בקשות בו-זמנית.
+const _imgCache = new Map();
+let _imgCacheBytes = 0;
+const IMG_CACHE_MAX_BYTES = 80 * 1024 * 1024, IMG_CACHE_MAX_ITEM = 4 * 1024 * 1024, IMG_CACHE_TTL = 24 * 3600 * 1000;
+const _imgInflight = new Map();
+const IMG_MAX_CONCURRENT = 6;
+let _imgActive = 0;
+const _imgQueue = [];
+function _imgAcquire() { return new Promise(r => { if (_imgActive < IMG_MAX_CONCURRENT) { _imgActive++; r(); } else _imgQueue.push(r); }); }
+function _imgRelease() { const nx = _imgQueue.shift(); if (nx) nx(); else _imgActive--; }
+function _imgCacheGet(k) {
+  const x = _imgCache.get(k);
+  if (!x) return null;
+  if (Date.now() - x.t > IMG_CACHE_TTL) { _imgCache.delete(k); _imgCacheBytes -= x.buf.length; return null; }
+  _imgCache.delete(k); _imgCache.set(k, x); // LRU
+  return x;
+}
+function _imgCacheSet(k, x) {
+  if (x.buf.length > IMG_CACHE_MAX_ITEM) return;
+  if (_imgCache.has(k)) { _imgCacheBytes -= _imgCache.get(k).buf.length; _imgCache.delete(k); }
+  _imgCache.set(k, x); _imgCacheBytes += x.buf.length;
+  while (_imgCacheBytes > IMG_CACHE_MAX_BYTES && _imgCache.size) {
+    const fk = _imgCache.keys().next().value;
+    _imgCacheBytes -= _imgCache.get(fk).buf.length; _imgCache.delete(fk);
+  }
+}
+// רק http/https לדומיין אמיתי (לא localhost, לא כתובת IP, לא שמות פנימיים) - מונע שימוש בפרוקסי לגישה לרשת פנימית
+function _imgSafeUrl(u) {
+  try {
+    const x = new URL(u);
+    if (!/^https?:$/.test(x.protocol)) return null;
+    const h = x.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.internal') || h.endsWith('.local') || h.includes(':') || /(^|\.)(0x[0-9a-f]+|\d+)$/i.test(h) || !h.includes('.')) return null;
+    return x;
+  } catch (e) { return null; }
+}
+// מחזיר { buf, type } או { status } בכישלון. headerSets - רשימת כותרות לנסות לפי הסדר.
+async function _imgFetch(key, url, headerSets) {
+  const hit = _imgCacheGet(key);
+  if (hit) return hit;
+  if (_imgInflight.has(key)) return _imgInflight.get(key);
+  const p = (async () => {
+    await _imgAcquire();
+    try {
+      let status = 502;
+      for (const headers of headerSets) {
+        const r = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+        if (!r.ok) { status = r.status; continue; }
+        const type = r.headers.get('content-type') || 'image/jpeg';
+        if (!/^(image\/|application\/octet-stream)/i.test(type)) { status = 415; continue; }
+        const x = { buf: Buffer.from(await r.arrayBuffer()), type, t: Date.now() };
+        _imgCacheSet(key, x);
+        return x;
+      }
+      return { status };
+    } finally { _imgRelease(); }
+  })();
+  _imgInflight.set(key, p);
+  try { return await p; } finally { _imgInflight.delete(key); }
+}
+function _imgSend(res, x, maxAge) {
+  res.setHeader('Content-Type', x.type);
+  res.setHeader('Cache-Control', 'public, max-age=' + maxAge);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Length', x.buf.length);
+  res.end(x.buf);
+}
+
+// GET /ic?u=URL — proxy בזמן אמת לchemise.co.il (ללא אחסון בDB)
 app.get('/ic', async (req, res) => {
   const url = req.query.u;
-  if (!url) return res.status(400).end();
+  if (!url || typeof url !== 'string') return res.status(400).end();
+  if (!_imgSafeUrl(url)) return res.status(403).end();
   try {
-    const response = await fetch(url, {
-      headers: {
-        'Referer': 'https://chemise.co.il/',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'image/*,*/*;q=0.8',
-      }
-    });
-    if (!response.ok) return res.status(404).end();
-    const buffer = Buffer.from(await response.arrayBuffer());
-    res.setHeader('Content-Type', response.headers.get('content-type') || 'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.setHeader('Content-Length', buffer.length);
-    res.end(buffer);
+    const x = await _imgFetch('ic:' + url, url, [{
+      'Referer': 'https://chemise.co.il/',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': 'image/*,*/*;q=0.8',
+    }]);
+    if (!x.buf) return res.status(404).end();
+    _imgSend(res, x, 86400);
   } catch(e) { res.status(500).end(); }
 });
 
 app.get("/img", async (req, res) => {
   const url = req.query.url;
-  if (!url) return res.status(400).send('Missing url');
+  if (!url || typeof url !== 'string') return res.status(400).send('Missing url');
   try {
     // וודא שה-URL מאתר מותר
     const allowed = ['mekimi.co.il','lichi-shop.com','wixstatic.com','aviyahyosef.com','alora.co.il',
@@ -431,27 +498,16 @@ app.get("/img", async (req, res) => {
                      'cdn.2all.co.il','amazonaws.com','wp-content'];
     const isAllowed = allowed.some(d => url.includes(d));
     if (!isAllowed) return res.status(403).send('Not allowed');
+    const parsed = _imgSafeUrl(url);
+    if (!parsed) return res.status(403).send('Not allowed');
 
-    // נסה ללא Referer תחילה (חלק מ-hotlink protection מאפשר גישה ישירה)
-    let imgRes = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Accept': 'image/*,*/*' }
-    });
-    // אם נחסם — נסה עם Referer של האתר המקורי
-    if (!imgRes.ok) {
-      const domain = new URL(url).origin;
-      imgRes = await fetch(url, {
-        headers: { 'Referer': domain + '/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', 'Accept': 'image/*,*/*', 'Accept-Language': 'he-IL,he;q=0.9', 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'same-origin' }
-      });
-    }
-    if (!imgRes.ok) return res.status(imgRes.status).send('Failed');
-
-    const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
-    const buffer = Buffer.from(await imgRes.arrayBuffer());
-
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'public, max-age=604800'); // cache שבוע
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.send(buffer);
+    // נסה ללא Referer תחילה (חלק מ-hotlink protection מאפשר גישה ישירה); אם נחסם — עם Referer של האתר המקורי
+    const x = await _imgFetch('img:' + url, url, [
+      { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Accept': 'image/*,*/*' },
+      { 'Referer': parsed.origin + '/', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', 'Accept': 'image/*,*/*', 'Accept-Language': 'he-IL,he;q=0.9', 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'same-origin' }
+    ]);
+    if (!x.buf) return res.status(x.status || 502).send('Failed');
+    _imgSend(res, x, 604800); // cache שבוע
   } catch(e) {
     res.status(500).send('Error');
   }

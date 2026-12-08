@@ -427,7 +427,8 @@ async function renderShop(req, res) {
         const price = Math.round(Number(p.price) || 0), orig = Math.round(Number(p.original_price) || 0);
         itemsLd.push({ '@type': 'ListItem', position: itemsLd.length + 1, url: base + href, name: p.title });
         const was = orig > price ? `<s>₪${orig}</s>` : '';
-        return `<a class="shop-card" href="${esc(href)}"><div class="shop-img"><img src="${esc(img)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('noimg');this.remove()"/></div><div class="shop-info"><div class="shop-title">${esc(p.title)}</div><div class="shop-meta"><span class="shop-price">₪${price}</span>${was}<span class="shop-store">${esc(p.store)}</span></div></div></a>`;
+        const badge = orig > price ? `<span class="shop-badge">-${Math.round((1 - price / orig) * 100)}%</span>` : '';
+        return `<a class="shop-card" href="${esc(href)}"><div class="shop-img">${badge}<img src="${esc(img)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('noimg');this.remove()"/></div><div class="shop-info"><div class="shop-title">${esc(p.title)}</div><div class="shop-meta"><span class="shop-price${orig > price ? ' sale' : ''}">₪${price}</span>${was}<span class="shop-store">${esc(p.store)}</span></div></div></a>`;
       }).join('');
       const storeList = stores.slice(0, 8).join(', ');
       const intro = `באתר LOOKLI תמצאי ${a.n} ${label} מ-${stores.length} חנויות אופנה צנועה${storeList ? ' (' + storeList + ')' : ''}, במחירים מ-₪${pmin} עד ₪${pmax}. אפשר לסנן לפי מידה, צבע וחנות ולהשוות מחירים במקום אחד, ובלחיצה על מוצר עוברים ישר לחנות.`;
@@ -437,8 +438,9 @@ async function renderShop(req, res) {
         : [...idx.cats.values()].filter(c => c.slug !== cat.slug).slice(0, 12).map(c => ({ href: '/shop/' + encodeURIComponent(c.slug), text: c.name }));
       const catCrumb = combo ? ` › <a href="/shop/${encodeURIComponent(cat.slug)}">${esc(cat.name)}</a>` : '';
       body = `<div class="shop-crumbs"><a href="/">LOOKLI</a> › <a href="/shop">קטגוריות</a>${catCrumb} › ${esc(label)}</div>`
-        + `<p class="shop-intro">${esc(intro)}</p><div class="shop-grid">${cards}</div>`
+        + `<div class="shop-grid">${cards}</div>`
         + `<div class="shop-more"><a href="/?q=${encodeURIComponent(label)}">לכל התוצאות והסינון המתקדם</a></div>`
+        + `<p class="shop-intro">${esc(intro)}</p>`
         + (colorsOfCat.length ? `<div class="section"><h2>${combo ? 'צבעים נוספים' : 'לפי צבע'}</h2><div class="shop-chips">${chips(colorsOfCat.map(c => ({ href: comboHref(c), text: comboText(c) })))}</div></div>` : '')
         + (otherCats.length ? `<div class="section"><h2>${combo ? 'באותו צבע' : 'קטגוריות נוספות'}</h2><div class="shop-chips">${chips(otherCats)}</div></div>` : '');
     }

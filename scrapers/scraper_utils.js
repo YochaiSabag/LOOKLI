@@ -26,7 +26,7 @@ const DEFAULT_COLORS = {
   'אבן':['אבן'],'צבעוני':['צבעוני','מולטי','multi','multicolor','ססגוני'],
 };
 
-const DEFAULT_CATEGORIES = {
+export const DEFAULT_CATEGORIES = {
   'שמלה':['שמלה','שמלות','שמלת','dress'],'חולצה':['חולצה','חולצות','חולצת','טופ','טופים','top','shirt','blouse'],
   'חצאית':['חצאית','חצאיות','skirt'],'קרדיגן':['קרדיגן','קרדיגנים','cardigan'],'סוודר':['סוודר','סוודרים','sweater'],
   'טוניקה':['טוניקה','טוניקות','tunic'],'סרפן':['סרפן','סרפנים','pinafore'],
@@ -80,6 +80,7 @@ const SKIP_KEYWORDS = [
   'מטפחת','קשת','שעון','שיער','גרבי',
   'בגד ים','בגדי ים','xxxxxx','xxxxxx','swimwear','swimsuit',
   'כרטיס','gift card','voucher',
+  'חידוש מועדון','החלפת מוצר', // שירותים של החנות ולא מוצרים (ORDMAN)
 ];
 
 // derived_tags maps — מאוכלסים בטעינה מה-DB
@@ -248,7 +249,10 @@ export async function loadScraperConfig(db) {
 
     detectCategory(title) {
       if (!title) return null;
-      const t = title.toLowerCase();
+      // גרש באמצע מילה בעברית יכול להיות ' ’ ‘ וכו' (למשל "ג’קט", "קפוצ'ון") - מאחדים לגרש עברי ׳
+      // כדי שהמילה לא תיחתך באמצע ותתאים לכינוי. גרש בתחילת/סוף מילה (מרכאות) לא משתנה.
+      const normApos = x => x.replace(/(?<=[\u05d0-\u05ea])[\u2019\u2018'`\u00b4](?=[\u05d0-\u05ea])/g, '\u05f3');
+      const t = normApos(title.toLowerCase());
       const rawWords = t.split(/[^\u05d0-\u05eaa-z0-9\u05f3]+/).filter(Boolean);
       const words = new Set();
       for (const w of rawWords) {
@@ -256,7 +260,7 @@ export async function loadScraperConfig(db) {
         if (/^[לבמשכ][\u05d0-\u05ea]/.test(w) && w.length > 2) words.add(w.slice(1));
       }
       for (const [name, aliases] of Object.entries(categoryMap)) {
-        if (aliases.some(a => words.has(a.toLowerCase()))) return name;
+        if (aliases.some(a => words.has(normApos(a.toLowerCase())))) return name;
       }
       return null;
     },

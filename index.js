@@ -368,7 +368,9 @@ async function renderShop(req, res) {
     const esc = escapeHtmlAttr;
     const cs = shopSlug(req.params.cat || ''), ks = shopSlug(req.params.color || '');
     const key = cs + '|' + ks;
-    const hit = _shopPageCache.get(key);
+    const sortKey = ['price_asc', 'price_desc', 'discount'].includes(req.query && req.query.sort) ? req.query.sort : '';
+    const ckey = key + '|' + sortKey;
+    const hit = _shopPageCache.get(ckey);
     if (hit && Date.now() - hit.t < SHOP_CACHE_TTL) { res.set('Cache-Control', 'public, max-age=600'); return res.send(hit.html); }
 
     const idx = await getShopIndex();
@@ -393,7 +395,8 @@ async function renderShop(req, res) {
       sub = 'בוחרות קטגוריה ורואות את כל החנויות במקום אחד';
       const catChips = chips([...idx.cats.values()].map(c => ({ href: '/shop/' + encodeURIComponent(c.slug), text: c.name + ' (' + c.n + ')' })));
       const comboChips = chips([...idx.combos.values()].slice(0, 36).map(c => ({ href: comboHref(c), text: comboText(c) })));
-      body = `<div class="section"><h2>קטגוריות</h2><div class="shop-chips">${catChips}</div></div>`
+      body = `<div class="shop-top"><a class="shop-back" href="/">→ חזרה לדף הראשי</a></div>`
+        + `<div class="section"><h2>קטגוריות</h2><div class="shop-chips">${catChips}</div></div>`
         + (comboChips ? `<div class="section"><h2>חיפושים פופולריים</h2><div class="shop-chips">${comboChips}</div></div>` : '');
     } else {
       const where = shopBaseWhere();
@@ -404,8 +407,12 @@ async function renderShop(req, res) {
         colorCond = ` AND EXISTS (SELECT 1 FROM unnest(array_append(colors, color)) AS pc WHERE pc = $2 OR pc LIKE $2 || ' - %')`;
       }
       const w = `${where} AND category = $1${colorCond}`;
+      const shopOrder = sortKey === 'price_asc' ? 'price ASC, id DESC'
+        : sortKey === 'price_desc' ? 'price DESC, id DESC'
+        : sortKey === 'discount' ? '((original_price - price)::float8 / NULLIF(original_price, 0)) DESC NULLS LAST, id DESC'
+        : 'ROW_NUMBER() OVER (PARTITION BY store ORDER BY (id % 7), id DESC), store, (id % 7), id DESC';
       const [list, agg] = await Promise.all([
-        pool.query(`SELECT id, title, price, original_price, image_url, store FROM products WHERE ${w} ORDER BY ROW_NUMBER() OVER (PARTITION BY store ORDER BY (id % 7), id DESC), store, (id % 7), id DESC LIMIT ${SHOP_PAGE_SIZE}`, params),
+        pool.query(`SELECT id, title, price, original_price, image_url, store FROM products WHERE ${w} ORDER BY ${shopOrder} LIMIT ${SHOP_PAGE_SIZE}`, params),
         pool.query(`SELECT COUNT(*)::int AS n, MIN(price) AS pmin, MAX(price) AS pmax, array_agg(DISTINCT store) AS stores FROM products WHERE ${w}`, params),
       ]);
       const a = agg.rows[0] || {};
@@ -437,7 +444,14 @@ async function renderShop(req, res) {
         ? [...idx.combos.values()].filter(c => c.colorSlug === combo.colorSlug && c.catSlug !== cat.slug).slice(0, 12).map(c => ({ href: comboHref(c), text: comboText(c) }))
         : [...idx.cats.values()].filter(c => c.slug !== cat.slug).slice(0, 12).map(c => ({ href: '/shop/' + encodeURIComponent(c.slug), text: c.name }));
       const catCrumb = combo ? ` › <a href="/shop/${encodeURIComponent(cat.slug)}">${esc(cat.name)}</a>` : '';
-      body = `<div class="shop-crumbs"><a href="/">LOOKLI</a> › <a href="/shop">קטגוריות</a>${catCrumb} › ${esc(label)}</div>`
+      const basePath = '/shop/' + encodeURIComponent(cat.slug) + (combo ? '/' + encodeURIComponent(combo.colorSlug) : '');
+      const backHref = combo ? '/shop/' + encodeURIComponent(cat.slug) : '/shop';
+      const backText = combo ? 'חזרה ל' + cat.name : 'חזרה לכל הקטגוריות';
+      const sortOpts = [['', 'מומלץ'], ['price_asc', 'מחיר ↑'], ['price_desc', 'מחיר ↓'], ['discount', 'הנחה גדולה']];
+      const sortBar = sortOpts.map(([v, t]) => `<a class="shop-sort${v === sortKey ? ' on' : ''}" href="${basePath}${v ? '?sort=' + v : ''}" rel="nofollow">${t}</a>`).join('');
+      body = `<div class="shop-top"><a class="shop-back" href="${esc(backHref)}">→ ${esc(backText)}</a><a class="shop-main" href="/?q=${encodeURIComponent(label)}">לסינון מתקדם בעמוד הראשי</a></div>`
+        + `<div class="shop-crumbs"><a href="/">LOOKLI</a> › <a href="/shop">קטגוריות</a>${catCrumb} › ${esc(label)}</div>`
+        + `<div class="shop-sorts"><span class="shop-sorts-l">מיון:</span>${sortBar}</div>`
         + `<div class="shop-grid">${cards}</div>`
         + `<div class="shop-more"><a href="/?q=${encodeURIComponent(label)}">לכל התוצאות והסינון המתקדם</a></div>`
         + `<p class="shop-intro">${esc(intro)}</p>`
@@ -460,8 +474,9 @@ async function renderShop(req, res) {
     const fill = { TITLE: esc(title), DESC: esc(desc), CANON: esc(canon), OGIMG: base + '/lookli-logo.png', H1: esc(h1), SUB: esc(sub), BODY: body, LD: ld };
     let html = _shopTpl;
     for (const k of Object.keys(fill)) html = html.split('{{' + k + '}}').join(fill[k]);
+    if (sortKey) html = html.replace('index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1', 'noindex,follow');
     if (_shopPageCache.size > 300) _shopPageCache.clear();
-    _shopPageCache.set(key, { html, t: Date.now() });
+    _shopPageCache.set(ckey, { html, t: Date.now() });
     res.set('Cache-Control', 'public, max-age=600');
     res.send(html);
   } catch (e) {

@@ -270,7 +270,17 @@ app.get("/sitemap.xml", async (req, res) => {
       return { loc: `${base}/product/${encodeURIComponent(slug || p.id)}`, priority: '0.8', changefreq: 'weekly', lastmod };
     });
 
-    const allUrls = [...staticUrls, ...productUrls];
+    let shopUrls = [];
+    try {
+      const sidx = await getShopIndex();
+      shopUrls = [
+        { loc: `${base}/shop`, priority: '0.7', changefreq: 'daily' },
+        ...[...sidx.cats.values()].map(c => ({ loc: `${base}/shop/${encodeURIComponent(c.slug)}`, priority: '0.7', changefreq: 'daily' })),
+        ...[...sidx.combos.values()].map(c => ({ loc: `${base}/shop/${encodeURIComponent(c.catSlug)}/${encodeURIComponent(c.colorSlug)}`, priority: '0.6', changefreq: 'daily' })),
+      ];
+    } catch (e) { console.error('sitemap shop urls:', e.message); }
+
+    const allUrls = [...staticUrls, ...shopUrls, ...productUrls];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${allUrls.map(u => `  <url>
@@ -303,6 +313,163 @@ app.get("/advertise", (req, res) => {
 app.get("/terms", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "terms.html"));
 });
+
+// ===== דפי נחיתה לקידום אורגני: /shop, /shop/:cat, /shop/:cat/:color =====
+// דפים שנבנים בשרת מהנתונים החיים (קטגוריה, וקטגוריה+צבע), עם תוכן אמיתי ב-HTML וקישורים למוצרים,
+// כדי שגוגל יוכל לאנדקס חיפושים כמו "שמלות בצבע שחור". נוצר דף רק אם יש לפחות SHOP_MIN_PRODUCTS מוצרים זמינים.
+const SHOP_MIN_PRODUCTS = 6;
+const SHOP_PAGE_SIZE = 48;
+const SHOP_CACHE_TTL = 10 * 60 * 1000;
+const shopSlug = (s) => titleToSlug(String(s || '')).replace(/^-+|-+$/g, '');
+let _shopIdx = null, _shopIdxT = 0, _shopTpl = null;
+const _shopPageCache = new Map();
+
+function shopBaseWhere() {
+  const acc = ACCESSORY_CATEGORIES.map(c => `'${c.replace(/'/g, "''")}'`).join(', ');
+  return `(banned IS NULL OR banned = false) AND (hidden_stale IS NULL OR hidden_stale = false) AND (is_kids IS NULL OR is_kids = false) AND price > 0 AND ${IN_STOCK_SQL} AND category IS NOT NULL AND category != '' AND category NOT IN (${acc}) AND title NOT ILIKE '%גומי%שיער%' AND title NOT ILIKE '%גומיי%'`;
+}
+
+async function getShopIndex() {
+  if (_shopIdx && Date.now() - _shopIdxT < SHOP_CACHE_TTL) return _shopIdx;
+  const where = shopBaseWhere();
+  const [c1, c2] = await Promise.all([
+    pool.query(`SELECT category, COUNT(*)::int AS n FROM products WHERE ${where} GROUP BY category HAVING COUNT(*) >= $1 ORDER BY n DESC`, [SHOP_MIN_PRODUCTS]),
+    pool.query(`SELECT category, split_part(c, ' - ', 1) AS color, COUNT(DISTINCT id)::int AS n FROM (SELECT id, category, unnest(array_append(colors, color)) AS c FROM products WHERE ${where}) t WHERE c IS NOT NULL AND c != '' GROUP BY 1, 2 HAVING COUNT(DISTINCT id) >= $1 ORDER BY n DESC`, [SHOP_MIN_PRODUCTS]),
+  ]);
+  const cats = new Map(), combos = new Map();
+  for (const r of c1.rows) { const s = shopSlug(r.category); if (s && r.n >= SHOP_MIN_PRODUCTS && !cats.has(s)) cats.set(s, { name: r.category, slug: s, n: r.n }); }
+  for (const r of c2.rows) {
+    const cs = shopSlug(r.category), ks = shopSlug(r.color);
+    if (!cs || !ks || r.n < SHOP_MIN_PRODUCTS || !cats.has(cs)) continue;
+    const k = cs + '|' + ks;
+    if (!combos.has(k)) combos.set(k, { cat: cats.get(cs).name, catSlug: cs, color: r.color, colorSlug: ks, n: r.n });
+  }
+  _shopIdx = { cats, combos };
+  _shopIdxT = Date.now();
+  return _shopIdx;
+}
+
+function shopThumb(url) {
+  if (!url) return url;
+  if (url.startsWith('/ic?') || url.startsWith('/img?')) return url;
+  if (url.includes('chemise.co.il')) return '/img?url=' + encodeURIComponent(url.replace(/-\d+x\d+(\.\w+)$/, '$1'));
+  if (url.includes('wp-content/uploads')) return url.replace(/-\d+x\d+(\.\w+)$/, '-400x600$1');
+  if (url.includes('wixstatic.com')) return url.replace(/\/v1\/fill\/[^/]+\//, '/v1/fill/w_400,h_600,al_c,q_80,usm_0.66_1.00_0.01,enc_avif/');
+  return url;
+}
+
+function shopNotFound(res) {
+  res.status(404).send('<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex"/><title>הדף לא נמצא | LOOKLI</title></head><body style="font-family:Arial,sans-serif;text-align:center;padding:60px 20px"><h1>הדף לא נמצא</h1><p><a href="/">חזרה לדף הבית של LOOKLI</a> | <a href="/shop">כל הקטגוריות</a></p></body></html>');
+}
+
+async function renderShop(req, res) {
+  try {
+    const base = process.env.SITE_URL || 'https://lookli.co.il';
+    const esc = escapeHtmlAttr;
+    const cs = shopSlug(req.params.cat || ''), ks = shopSlug(req.params.color || '');
+    const key = cs + '|' + ks;
+    const hit = _shopPageCache.get(key);
+    if (hit && Date.now() - hit.t < SHOP_CACHE_TTL) { res.set('Cache-Control', 'public, max-age=600'); return res.send(hit.html); }
+
+    const idx = await getShopIndex();
+    const cat = cs ? idx.cats.get(cs) : null;
+    const combo = (cs && ks) ? idx.combos.get(key) : null;
+    if (cs && !cat) return shopNotFound(res);
+    if (ks && !combo) return shopNotFound(res);
+
+    const crumbs = [{ name: 'LOOKLI', url: base + '/' }, { name: 'קטגוריות', url: base + '/shop' }];
+    let canon, h1, title, desc, sub, body = '';
+    const itemsLd = [];
+    const chips = arr => arr.map(x => `<a class="shop-chip" href="${esc(x.href)}">${esc(x.text)}</a>`).join('');
+    const comboHref = c => '/shop/' + encodeURIComponent(c.catSlug) + '/' + encodeURIComponent(c.colorSlug);
+    const comboText = c => c.cat + ' בצבע ' + c.color;
+
+    if (!cat) {
+      // עמוד ראשי של הקטגוריות
+      canon = base + '/shop';
+      h1 = 'כל הקטגוריות';
+      title = 'קטגוריות אופנה צנועה לנשים | LOOKLI';
+      desc = 'כל קטגוריות האופנה הצנועה במקום אחד: שמלות, חצאיות, חולצות ועוד, מכל חנויות האופנה הצנועה. השוואת מחירים, מידות וצבעים ב-LOOKLI.';
+      sub = 'בוחרות קטגוריה ורואות את כל החנויות במקום אחד';
+      const catChips = chips([...idx.cats.values()].map(c => ({ href: '/shop/' + encodeURIComponent(c.slug), text: c.name + ' (' + c.n + ')' })));
+      const comboChips = chips([...idx.combos.values()].slice(0, 36).map(c => ({ href: comboHref(c), text: comboText(c) })));
+      body = `<div class="section"><h2>קטגוריות</h2><div class="shop-chips">${catChips}</div></div>`
+        + (comboChips ? `<div class="section"><h2>חיפושים פופולריים</h2><div class="shop-chips">${comboChips}</div></div>` : '');
+    } else {
+      const where = shopBaseWhere();
+      const params = [cat.name];
+      let colorCond = '';
+      if (combo) {
+        params.push(combo.color);
+        colorCond = ` AND EXISTS (SELECT 1 FROM unnest(array_append(colors, color)) AS pc WHERE pc = $2 OR pc LIKE $2 || ' - %')`;
+      }
+      const w = `${where} AND category = $1${colorCond}`;
+      const [list, agg] = await Promise.all([
+        pool.query(`SELECT id, title, price, original_price, image_url, store FROM products WHERE ${w} ORDER BY ROW_NUMBER() OVER (PARTITION BY store ORDER BY (id % 7), id DESC), store, (id % 7), id DESC LIMIT ${SHOP_PAGE_SIZE}`, params),
+        pool.query(`SELECT COUNT(*)::int AS n, MIN(price) AS pmin, MAX(price) AS pmax, array_agg(DISTINCT store) AS stores FROM products WHERE ${w}`, params),
+      ]);
+      const a = agg.rows[0] || {};
+      if (!a.n || a.n < SHOP_MIN_PRODUCTS) return shopNotFound(res);
+      const label = combo ? `${cat.name} בצבע ${combo.color}` : cat.name;
+      const stores = (a.stores || []).filter(Boolean);
+      const pmin = Math.round(Number(a.pmin) || 0), pmax = Math.round(Number(a.pmax) || 0);
+      canon = base + '/shop/' + encodeURIComponent(cat.slug) + (combo ? '/' + encodeURIComponent(combo.colorSlug) : '');
+      h1 = label;
+      title = `${label} – ${a.n} דגמים בחנויות אופנה צנועה | LOOKLI`;
+      desc = `${a.n} ${label} מ-${stores.length} חנויות אופנה צנועה, במחירים מ-₪${pmin} עד ₪${pmax}. השוואת מחירים, מידות וצבעים במקום אחד, ב-LOOKLI.`;
+      sub = `${a.n} דגמים מ-${stores.length} חנויות, החל מ-₪${pmin}`;
+      crumbs.push({ name: cat.name, url: base + '/shop/' + encodeURIComponent(cat.slug) });
+      if (combo) crumbs.push({ name: label, url: canon });
+
+      const cards = list.rows.map(p => {
+        const href = '/product/' + encodeURIComponent(titleToSlug(p.title) || p.id);
+        const img = shopThumb(safeEncodeUrl(p.image_url || ''));
+        const price = Math.round(Number(p.price) || 0), orig = Math.round(Number(p.original_price) || 0);
+        itemsLd.push({ '@type': 'ListItem', position: itemsLd.length + 1, url: base + href, name: p.title });
+        const was = orig > price ? `<s>₪${orig}</s>` : '';
+        return `<a class="shop-card" href="${esc(href)}"><div class="shop-img"><img src="${esc(img)}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('noimg');this.remove()"/></div><div class="shop-info"><div class="shop-title">${esc(p.title)}</div><div class="shop-meta"><span class="shop-price">₪${price}</span>${was}<span class="shop-store">${esc(p.store)}</span></div></div></a>`;
+      }).join('');
+      const storeList = stores.slice(0, 8).join(', ');
+      const intro = `באתר LOOKLI תמצאי ${a.n} ${label} מ-${stores.length} חנויות אופנה צנועה${storeList ? ' (' + storeList + ')' : ''}, במחירים מ-₪${pmin} עד ₪${pmax}. אפשר לסנן לפי מידה, צבע וחנות ולהשוות מחירים במקום אחד, ובלחיצה על מוצר עוברים ישר לחנות.`;
+      const colorsOfCat = [...idx.combos.values()].filter(c => c.catSlug === cat.slug && (!combo || c.colorSlug !== combo.colorSlug)).slice(0, 14);
+      const otherCats = combo
+        ? [...idx.combos.values()].filter(c => c.colorSlug === combo.colorSlug && c.catSlug !== cat.slug).slice(0, 12).map(c => ({ href: comboHref(c), text: comboText(c) }))
+        : [...idx.cats.values()].filter(c => c.slug !== cat.slug).slice(0, 12).map(c => ({ href: '/shop/' + encodeURIComponent(c.slug), text: c.name }));
+      const catCrumb = combo ? ` › <a href="/shop/${encodeURIComponent(cat.slug)}">${esc(cat.name)}</a>` : '';
+      body = `<div class="shop-crumbs"><a href="/">LOOKLI</a> › <a href="/shop">קטגוריות</a>${catCrumb} › ${esc(label)}</div>`
+        + `<p class="shop-intro">${esc(intro)}</p><div class="shop-grid">${cards}</div>`
+        + `<div class="shop-more"><a href="/?q=${encodeURIComponent(label)}">לכל התוצאות והסינון המתקדם</a></div>`
+        + (colorsOfCat.length ? `<div class="section"><h2>${combo ? 'צבעים נוספים' : 'לפי צבע'}</h2><div class="shop-chips">${chips(colorsOfCat.map(c => ({ href: comboHref(c), text: comboText(c) })))}</div></div>` : '')
+        + (otherCats.length ? `<div class="section"><h2>${combo ? 'באותו צבע' : 'קטגוריות נוספות'}</h2><div class="shop-chips">${chips(otherCats)}</div></div>` : '');
+    }
+
+    const ld = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: c.url })) },
+        { '@type': 'CollectionPage', name: h1, url: canon, description: desc, inLanguage: 'he', ...(itemsLd.length ? { mainEntity: { '@type': 'ItemList', itemListElement: itemsLd.slice(0, 24) } } : {}) },
+      ],
+    }).replace(/</g, '\\u003c');
+
+    if (!_shopTpl) {
+      const fsm = await import('fs');
+      _shopTpl = fsm.readFileSync(path.join(__dirname, 'public', 'shop.html'), 'utf8');
+    }
+    const fill = { TITLE: esc(title), DESC: esc(desc), CANON: esc(canon), OGIMG: base + '/lookli-logo.png', H1: esc(h1), SUB: esc(sub), BODY: body, LD: ld };
+    let html = _shopTpl;
+    for (const k of Object.keys(fill)) html = html.split('{{' + k + '}}').join(fill[k]);
+    if (_shopPageCache.size > 300) _shopPageCache.clear();
+    _shopPageCache.set(key, { html, t: Date.now() });
+    res.set('Cache-Control', 'public, max-age=600');
+    res.send(html);
+  } catch (e) {
+    console.error('shop page error:', e.message);
+    res.status(500).send('שגיאה זמנית, נסי שוב בעוד רגע');
+  }
+}
+app.get('/shop', renderShop);
+app.get('/shop/:cat', renderShop);
+app.get('/shop/:cat/:color', renderShop);
 // עמוד מחירים פרטי - לא מקושר משום מקום באתר ולא ב-sitemap, לשליחה ידנית בלבד למי שמבקש
 app.get("/advertise-pricing", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "advertise-pricing.html"));
@@ -420,12 +587,24 @@ app.get("/product/:slug", async (req, res) => {
     );
     // תוכן אמיתי הנקרא בגוף ה-HTML הגולמי (לא רק meta tags) — כדי שגוגל יראה תוכן ממשי בלי להסתמך על ריצת JS.
     // ממוקם ממש לפני סגירת body כדי לא להפריע ויזואלית לתצוגה האינטראקטיבית הרגילה של הדף.
+    let shopLinks = '';
+    try {
+      const sidx = await getShopIndex();
+      const pcs = shopSlug(product.category || '');
+      const pcat = sidx.cats.get(pcs);
+      if (pcat) {
+        shopLinks = `\n  <p>קטגוריה: <a href="/shop/${encodeURIComponent(pcs)}">${escapeHtmlAttr(pcat.name)}</a>`;
+        const pcombo = sidx.combos.get(pcs + '|' + shopSlug(String(product.color || '').split(' - ')[0]));
+        if (pcombo) shopLinks += ` | <a href="/shop/${encodeURIComponent(pcs)}/${encodeURIComponent(pcombo.colorSlug)}">${escapeHtmlAttr(pcombo.cat)} בצבע ${escapeHtmlAttr(pcombo.color)}</a>`;
+        shopLinks += '</p>';
+      }
+    } catch (e) { /* בלי קישורי קטגוריה - לא שוברים את דף המוצר */ }
     const ssrBlock = `
 <div id="ssr-product-seo" style="max-width:800px;margin:40px auto;padding:0 20px;">
   <h1>${escapeHtmlAttr(title)}</h1>
   ${img ? `<img src="${escapeHtmlAttr(img)}" alt="${escapeHtmlAttr(title)}" style="max-width:100%;height:auto;border-radius:8px;"/>` : ''}
   <p>${escapeHtmlAttr(desc)}</p>
-  <p>מחיר: ₪${product.price || ''}${product.store ? ` | חנות: ${escapeHtmlAttr(product.store)}` : ''}</p>
+  <p>מחיר: ₪${product.price || ''}${product.store ? ` | חנות: ${escapeHtmlAttr(product.store)}` : ''}</p>${shopLinks}
 </div>`;
     indexHtml = indexHtml.replace('</body>', `${ssrBlock}\n</body>`);
     res.send(indexHtml);

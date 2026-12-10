@@ -259,9 +259,14 @@ export async function loadScraperConfig(db) {
         words.add(w);
         if (/^[לבמשכ][\u05d0-\u05ea]/.test(w) && w.length > 2) words.add(w.slice(1));
       }
+      // "סריג" הוא בעיקר סוג בד, לכן תמיד נבדק אחרון - כל סוג בגד אחר (חצאית/חולצה/קפוצ'ון...) קודם לו,
+      // בלי קשר לסדר הטעינה מה-DB (שהוא אלפביתי)
+      const hasAlias = aliases => aliases.some(a => words.has(normApos(a.toLowerCase())));
       for (const [name, aliases] of Object.entries(categoryMap)) {
-        if (aliases.some(a => words.has(normApos(a.toLowerCase())))) return name;
+        if (name === 'סריג') continue;
+        if (hasAlias(aliases)) return name;
       }
+      if (categoryMap['סריג'] && hasAlias(categoryMap['סריג'])) return 'סריג';
       return null;
     },
 

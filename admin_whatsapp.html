@@ -131,6 +131,13 @@ textarea{width:100%;resize:vertical;line-height:1.55;min-height:70px}
 
   <div class="grid">
     <div>
+      <div class="card" id="copyAllBox" style="display:none">
+        <div class="row">
+          <button class="btn primary" id="copyAll">העתיקי הכל בבת אחת</button>
+          <span class="hint" style="margin:0">מעתיק את כל ההודעות ברצף, עם שורה ריקה ביניהן (כולל עריכות שעשית)</span>
+        </div>
+        <div class="hint">שימי לב: בהדבקה אחת בוואטסאפ זו תישלח הודעה אחת ארוכה, ותצוגת הקישור (התמונה) תופיע רק עבור הקישור הראשון. כדי שכל מוצר יופיע עם תמונה משלו, העתיקי כל הודעה בנפרד.</div>
+      </div>
       <div id="msgs"></div>
       <div class="card" id="sentBox" style="display:none">
         <div class="card-title">אחרי השליחה</div>
@@ -236,7 +243,7 @@ function render() {
   const firstUnc = msgs.findIndex(m => !cp[m.key]);
   if (!selected(kind).length) {
     $('msgs').innerHTML = `<div class="card"><div class="empty">${S.loading ? 'טוען...' : (S.error ? '' : 'לא נמצאו מוצרים מתאימים בסוג הזה. אפשר לנסות טווח זמן רחב יותר, או לסמן "כולל מוצרים ששלחנו לאחרונה".')}</div></div>`;
-    $('sentBox').style.display = 'none';
+    $('sentBox').style.display = 'none'; $('copyAllBox').style.display = 'none';
     return;
   }
   $('msgs').innerHTML = msgs.map((m, i) => {
@@ -259,6 +266,7 @@ function render() {
       </div></div>`;
   }).join('');
   $('sentBox').style.display = selected(kind).length ? '' : 'none';
+  $('copyAllBox').style.display = selected(kind).length ? '' : 'none';
   // קישור וואטסאפ לכל הודעה
   document.querySelectorAll('#msgs a[data-act="wa"]').forEach(a => {
     const m = msgs.find(x => x.key === a.dataset.key); if (!m) return;
@@ -357,6 +365,18 @@ $('markSent').addEventListener('click', async () => {
   const ids = (S.sel[S.kind] || []).slice(); if (!ids.length) return;
   if (!confirm('לסמן ' + ids.length + ' מוצרים כנשלחו?')) return;
   try { await api('/api/admin/wa/sent', { method: 'POST', body: JSON.stringify({ kind: S.kind, product_ids: ids }) }); toast('סומן כנשלח'); await loadHistory(); await loadPool(S.kind, true); } catch (e) { toast('הסימון נכשל: ' + e.message); }
+});
+
+$('copyAll').addEventListener('click', async () => {
+  const kind = S.kind, ov = S.over[kind] || {}, msgs = buildMessages(kind);
+  if (!msgs.length) return;
+  const text = msgs.map(m => (ov[m.key] != null ? ov[m.key] : m.text).trim()).filter(Boolean).join('\n\n');
+  if (await copyText(text)) {
+    const cp = S.copied[kind] || (S.copied[kind] = {});
+    msgs.forEach(m => { cp[m.key] = true; });
+    toast('כל ' + msgs.length + ' ההודעות הועתקו. עכשיו מדביקים בוואטסאפ');
+    render();
+  } else toast('ההעתקה נכשלה. אפשר להעתיק כל הודעה בנפרד');
 });
 
 (async function init() {

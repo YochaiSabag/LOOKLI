@@ -4096,6 +4096,120 @@ app.get('/admin/config', adminAuth, (req, res) => res.sendFile(path.join(__dirna
 app.get('/admin/image-review', adminAuth, (req, res) => res.sendFile(path.join(__dirname, 'admin_image_review.html')));
 app.get('/admin/image-scan', adminAuth, (req, res) => res.sendFile(path.join(__dirname, 'admin_image_scan.html')));
 
+// ===== תוכן לוואטסאפ (אדמין): בחירת מוצרים + תבניות הודעה + תיעוד מה נשלח =====
+// בחירת המוצרים משקפת את /api/popup-picks (אותם כללי גלוי/במלאי/לא ילדים/הנחה סבירה),
+// ומוסיפה: ספירת קליקים לטווח זמן, הוצאת מוצרים שכבר נשלחו ב-21 הימים האחרונים, וגיוון חנויות.
+app.get('/admin/whatsapp', adminAuth, (req, res) => res.sendFile(path.join(__dirname, 'admin_whatsapp.html')));
+
+const WA_KINDS = ['discount', 'popular', 'new'];
+const WA_RESEND_DAYS = 21;
+
+app.get('/api/admin/wa/candidates', adminAuth, async (req, res) => {
+  try {
+    const kind = WA_KINDS.includes(req.query.kind) ? req.query.kind : 'discount';
+    const days = Math.max(1, Math.min(parseInt(req.query.days) || 7, 120));
+    const diverse = req.query.diverse !== '0';
+    const includeSent = req.query.includeSent === '1';
+    const accList = ACCESSORY_CATEGORIES.map(c => `'${c.replace(/'/g, "''")}'`).join(', ');
+    const baseWhere = `(banned IS NULL OR banned = false) AND (hidden_stale IS NULL OR hidden_stale = false)
+      AND (is_kids IS NULL OR is_kids = false) AND price > 0 AND ${IN_STOCK_SQL}
+      AND (category IS NULL OR category NOT IN (${accList})) AND low_priority IS NOT TRUE
+      AND image_url IS NOT NULL AND image_url <> ''`;
+    const notSent = includeSent ? '' : ` AND id NOT IN (SELECT product_id FROM wa_sent WHERE sent_at >= NOW() - INTERVAL '${WA_RESEND_DAYS} days')`;
+    const cols = `id, title, price, original_price, image_url, images, store, category`;
+    let sql;
+    if (kind === 'discount') {
+      sql = `SELECT ${cols} FROM products WHERE ${baseWhere}${notSent}
+        AND original_price IS NOT NULL AND original_price > price
+        AND (original_price - price) / original_price >= 0.10 AND (original_price - price) / original_price <= 0.70
+        ORDER BY (original_price - price) / original_price DESC, id DESC LIMIT 80`;
+    } else if (kind === 'popular') {
+      sql = `SELECT ${cols}, (SELECT COUNT(*) FROM clicks WHERE clicks.source_url = products.source_url AND clicked_at >= NOW() - INTERVAL '${days} days')::int AS click_count
+        FROM products WHERE ${baseWhere}${notSent}
+        AND source_url IN (SELECT source_url FROM clicks WHERE clicked_at >= NOW() - INTERVAL '${days} days')
+        ORDER BY click_count DESC, id DESC LIMIT 80`;
+    } else {
+      sql = `SELECT ${cols} FROM products WHERE ${baseWhere}${notSent}
+        AND first_seen >= NOW() - INTERVAL '${days} days'
+        ORDER BY first_seen DESC, id DESC LIMIT 80`;
+    }
+    const rows = (await pool.query(sql)).rows;
+    let ordered = rows;
+    if (diverse) { // מוצר אחד מכל חנות קודם (לפי סדר הדירוג), ואחריהם השאר
+      const seen = new Set(), first = [], rest = [];
+      for (const r of rows) { if (!seen.has(r.store)) { seen.add(r.store); first.push(r); } else rest.push(r); }
+      ordered = [...first, ...rest];
+    }
+    const base = SITE_URL;
+    const items = ordered.slice(0, 30).map(p => {
+      const price = Math.round(Number(p.price) || 0), orig = Math.round(Number(p.original_price) || 0);
+      const disc = orig > price ? Math.round((orig - price) / orig * 100) : 0;
+      return {
+        id: p.id, title: p.title, store: p.store, category: p.category, price,
+        original_price: orig > price ? orig : 0, discount: disc, clicks: p.click_count || 0,
+        image: safeEncodeUrl((p.images && p.images[0]) || p.image_url || ''),
+        url: `${base}/product/${p.id}`,
+      };
+    });
+    res.json({ kind, site: base, items });
+  } catch (e) {
+    console.error('wa candidates error:', e.message);
+    res.status(500).json({ error: 'שגיאה בטעינת מוצרים' });
+  }
+});
+
+app.get('/api/admin/wa/settings', adminAuth, async (req, res) => {
+  try {
+    const r = await pool.query(`SELECT key, value FROM wa_settings`);
+    const out = {};
+    r.rows.forEach(x => { out[x.key] = x.value; });
+    res.json(out);
+  } catch (e) { res.status(500).json({ error: 'שגיאה' }); }
+});
+
+app.post('/api/admin/wa/settings', adminAuth, async (req, res) => {
+  try {
+    const { key, value } = req.body || {};
+    if (!/^tpl_(discount|popular|new)$/.test(key || '') || !value || typeof value !== 'object') return res.status(400).json({ error: 'בקשה לא תקינה' });
+    const clean = {
+      intro: String(value.intro || '').slice(0, 1000),
+      line: String(value.line || '').slice(0, 1000),
+      outro: String(value.outro || '').slice(0, 1000),
+      count: Math.max(1, Math.min(parseInt(value.count) || 3, 8)),
+    };
+    await pool.query(
+      `INSERT INTO wa_settings (key, value, updated_at) VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = $2::jsonb, updated_at = NOW()`,
+      [key, JSON.stringify(clean)]
+    );
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'שגיאה בשמירה' }); }
+});
+
+app.post('/api/admin/wa/sent', adminAuth, async (req, res) => {
+  try {
+    const kind = WA_KINDS.includes(req.body && req.body.kind) ? req.body.kind : 'discount';
+    const ids = (Array.isArray(req.body && req.body.product_ids) ? req.body.product_ids : [])
+      .map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 20);
+    if (!ids.length) return res.status(400).json({ error: 'לא נבחרו מוצרים' });
+    await pool.query(`INSERT INTO wa_sent (product_id, kind) SELECT x, $2 FROM unnest($1::int[]) AS x`, [ids, kind]);
+    res.json({ ok: true, count: ids.length });
+  } catch (e) { res.status(500).json({ error: 'שגיאה בשמירה' }); }
+});
+
+app.get('/api/admin/wa/history', adminAuth, async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT s.product_id, s.kind, p.title, p.store,
+              to_char(s.sent_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jerusalem', 'DD/MM HH24:MI') AS at
+       FROM wa_sent s LEFT JOIN products p ON p.id = s.product_id
+       ORDER BY s.sent_at DESC, s.id DESC LIMIT 40`
+    );
+    res.json({ items: r.rows });
+  } catch (e) { res.status(500).json({ error: 'שגיאה' }); }
+});
+
+
 // ===== TASKS API =====
 app.get('/api/admin/tasks-data', adminAuth, async (req, res) => {
   try {
@@ -5823,6 +5937,20 @@ app.listen(PORT, async () => {
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_search_log_created ON search_log(created_at DESC)`).catch(()=>{});
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_search_log_norm ON search_log(query_norm)`).catch(()=>{});
     console.log('[init] ✅ טבלת search_log מוכנה');
+    // ── תוכן לוואטסאפ: מה נשלח לקבוצה (כדי לא לחזור על אותו מוצר) + תבניות הודעה ──
+    await pool.query(`CREATE TABLE IF NOT EXISTS wa_sent (
+      id SERIAL PRIMARY KEY,
+      product_id INTEGER NOT NULL,
+      kind VARCHAR(20),
+      sent_at TIMESTAMP DEFAULT NOW()
+    )`).catch(()=>{});
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_wa_sent_product ON wa_sent(product_id, sent_at DESC)`).catch(()=>{});
+    await pool.query(`CREATE TABLE IF NOT EXISTS wa_settings (
+      key VARCHAR(50) PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMP DEFAULT NOW()
+    )`).catch(()=>{});
+    console.log('[init] ✅ טבלאות wa_sent / wa_settings מוכנות');
     await pool.query(`CREATE TABLE IF NOT EXISTS scraper_config (
       id SERIAL PRIMARY KEY,
       type VARCHAR(30) NOT NULL,

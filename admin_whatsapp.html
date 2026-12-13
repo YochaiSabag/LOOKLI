@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex,nofollow">
+<title>LOOKLI — תוכן לוואטסאפ</title>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#0a0a0f; --surface:#12121a; --surface2:#1a1a26; --surface3:#22223a;
+  --border:#2a2a3a; --border2:#3a3a50;
+  --accent:#c084fc; --accent2:#818cf8;
+  --green:#34d399; --pink:#f472b6; --yellow:#fbbf24; --red:#f87171;
+  --text:#f1f0ff; --muted:#8b92a0; --muted2:#4b5563;
+  --wa:#25D366; --wa-bubble:#dcf8c6; --wa-bg:#e5ddd5;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Heebo',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.wrap{max-width:1200px;margin:0 auto;padding:24px 16px 60px}
+.header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;flex-wrap:wrap;gap:12px}
+.logo{font-size:24px;font-weight:900;letter-spacing:-1px;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.nav{display:flex;gap:4px;flex-wrap:wrap}
+.nav a{padding:5px 11px;border-radius:7px;font-size:12px;font-weight:600;color:var(--muted);text-decoration:none;border:1px solid transparent;white-space:nowrap}
+.nav a:hover{color:var(--text);border-color:var(--border)}
+.nav a.active{background:rgba(192,132,252,.12);color:var(--accent);border-color:rgba(192,132,252,.25)}
+h1{font-size:20px;font-weight:800;margin-bottom:4px}
+.sub{font-size:13px;color:var(--muted);margin-bottom:18px;line-height:1.6}
+
+.tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.tab{padding:9px 18px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.tab.on{background:rgba(192,132,252,.14);border-color:rgba(192,132,252,.45);color:var(--accent)}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px}
+.card-title{font-size:14px;font-weight:700;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:5px;min-width:120px}
+.field label{font-size:11px;color:var(--muted);font-weight:600}
+select,input[type=number],textarea{background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:9px;padding:8px 12px;font-family:inherit;font-size:14px;outline:none}
+select:focus,textarea:focus,input:focus{border-color:var(--accent)}
+textarea{width:100%;resize:vertical;line-height:1.55;min-height:70px}
+.chk{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--text);cursor:pointer;padding-bottom:8px}
+.chk input{accent-color:var(--accent);width:16px;height:16px}
+.btn{padding:9px 16px;border-radius:9px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;text-decoration:none;display:inline-block}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent;color:#0a0a0f}
+.btn.wa{background:var(--wa);border-color:transparent;color:#06240f}
+.btn.ghost{background:transparent}
+.btn.small{padding:6px 11px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:default}
+
+.grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+.tokens{font-size:12px;color:var(--muted);line-height:1.8;margin:8px 0 12px}
+.tokens code{background:var(--surface3);border-radius:5px;padding:1px 6px;color:var(--accent);font-size:11.5px;direction:ltr;display:inline-block}
+.tpl-group{margin-bottom:12px}
+.tpl-group label{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:5px}
+
+.msg{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:14px;transition:border-color .2s}
+.msg.next{border-color:var(--wa);box-shadow:0 0 0 1px rgba(37,211,102,.35)}
+.msg.done{opacity:.72}
+.msg-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;flex-wrap:wrap}
+.msg-no{font-size:12px;font-weight:700;color:var(--muted)}
+.msg-no b{color:var(--text)}
+.copied-tag{font-size:11px;font-weight:700;color:var(--green)}
+.phone{background:var(--wa-bg);border-radius:12px;padding:14px 12px}
+.bubble{background:var(--wa-bubble);color:#111;border-radius:10px 10px 2px 10px;padding:8px 10px 6px;max-width:100%;font-size:14px;line-height:1.5;word-break:break-word;box-shadow:0 1px 1px rgba(0,0,0,.12)}
+.bubble .lnk{color:#0a66c2;text-decoration:underline;direction:ltr;unicode-bidi:plaintext}
+.bubble .meta{font-size:10.5px;color:#667;text-align:left;margin-top:3px}
+.lp{background:rgba(255,255,255,.7);border-radius:7px;overflow:hidden;margin:6px 0 6px;border-right:4px solid #bbb}
+.lp img{width:100%;max-height:230px;object-fit:cover;display:block;background:#eee}
+.lp .noimg{height:90px;display:flex;align-items:center;justify-content:center;color:#889;font-size:12px;background:#eee}
+.lp .t{padding:6px 9px 2px;font-size:13px;font-weight:700;color:#111}
+.lp .d{padding:0 9px 7px;font-size:11.5px;color:#667;direction:ltr;text-align:right}
+.edit-area{margin-top:10px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.hint{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+
+.hist-item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px}
+.hist-item:last-child{border-bottom:none}
+.hist-item .t{color:var(--text);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-item .d{color:var(--muted);white-space:nowrap}
+.empty{color:var(--muted);font-size:13px;padding:14px 0;text-align:center}
+.error{color:var(--red);font-size:13px;padding:10px 0}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--surface3);border:1px solid var(--border2);color:var(--text);padding:10px 18px;border-radius:10px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}
+.toast.show{opacity:1}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:middle;margin-left:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.steps{font-size:13px;color:var(--muted);line-height:1.9;padding-right:18px}
+.steps li{margin-bottom:2px}
+.steps b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="logo">LOOKLI</div>
+    <nav class="nav">
+      <a href="/admin/analytics">אנליטיקס</a>
+      <a href="/admin/searches">חיפושים</a>
+      <a href="/admin/sponsored">ממומן</a>
+      <a href="/admin/newsletter">ניוזלטר</a>
+      <a href="/admin/whatsapp" class="active">וואטסאפ</a>
+      <a href="/" target="_blank">אתר</a>
+    </nav>
+  </div>
+
+  <h1>תוכן לוואטסאפ</h1>
+  <div class="sub">בוחרים סוג תוכן, בודקים את התצוגה, עורכים אם צריך, ומעתיקים לקבוצה. הקישורים כבר כוללים סימון מקור, כך שבדף האנליטיקס רואים כמה כניסות הגיעו מהקבוצה.</div>
+
+  <div class="tabs" id="tabs"></div>
+
+  <div class="card">
+    <div class="row">
+      <div class="field"><label for="cnt">מספר מוצרים</label>
+        <select id="cnt"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
+      <div class="field" id="daysBox"><label for="days">טווח זמן</label>
+        <select id="days"><option value="7">7 ימים</option><option value="14">14 ימים</option><option value="30">30 ימים</option></select></div>
+      <div class="field"><label for="mode">צורת שליחה</label>
+        <select id="mode">
+          <option value="separate">הודעה נפרדת לכל מוצר (מציג תמונה)</option>
+          <option value="single">הודעה אחת מרוכזת</option>
+        </select></div>
+      <label class="chk"><input type="checkbox" id="diverse" checked> גיוון חנויות</label>
+      <label class="chk"><input type="checkbox" id="incSent"> כולל מוצרים ששלחנו לאחרונה</label>
+      <button class="btn" id="reload">רענני מוצרים</button>
+    </div>
+    <div class="hint" id="poolInfo"></div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div id="msgs"></div>
+      <div class="card" id="sentBox" style="display:none">
+        <div class="card-title">אחרי השליחה</div>
+        <div class="hint" style="margin-top:0;margin-bottom:10px">סימון המוצרים כ"נשלחו" גורם לכך שבפעם הבאה הם לא יוצעו שוב (במשך 21 יום).</div>
+        <button class="btn primary" id="markSent">סמני את המוצרים כנשלחו</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="card-title">איך שולחים לוואטסאפ</div>
+        <ol class="steps">
+          <li>לוחצים <b>העתיקי</b> בהודעה הראשונה.</li>
+          <li>פותחים את <b>קבוצת LOOKLI</b> בוואטסאפ ומדביקים, ושולחים.</li>
+          <li>חוזרים לכאן, והכרטיס הבא מסומן. חוזרים על זה לכל הודעה, לפי הסדר.</li>
+          <li>בטלפון אפשר ללחוץ <b>שלחי בוואטסאפ</b>: הטקסט נטען, ובוחרים את הקבוצה.</li>
+        </ol>
+        <div class="hint">התמונה והכותרת של המוצר נטענות אוטומטית מהקישור, בתוך הוואטסאפ. התצוגה כאן משוערת. וואטסאפ מציג תצוגה מקדימה רק לקישור הראשון בהודעה, ולכן ההודעה הנפרדת לכל מוצר נראית הכי טוב.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>עריכת תבנית</span><button class="btn small ghost" id="resetTpl">שחזור ברירת מחדל</button></div>
+        <div class="tokens">אפשר להשתמש ב: <code>{title}</code> <code>{store}</code> <code>{price}</code> <code>{old_price}</code> <code>{discount}</code> <code>{price_line}</code> <code>{link}</code> <code>{site_link}</code> <code>{count}</code>. הדגשה בוואטסאפ: <code>*טקסט*</code></div>
+        <div class="tpl-group"><label for="tIntro">הודעת פתיחה</label><textarea id="tIntro" rows="3"></textarea></div>
+        <div class="tpl-group"><label for="tLine">שורה לכל מוצר</label><textarea id="tLine" rows="4"></textarea></div>
+        <div class="tpl-group"><label for="tOutro">הודעת סיום</label><textarea id="tOutro" rows="3"></textarea></div>
+        <button class="btn primary" id="saveTpl">שמרי תבנית</button>
+        <span class="hint" id="tplState" style="margin-right:10px"></span>
+      </div>
+
+      <div class="card">
+        <div class="card-title">נשלח לאחרונה</div>
+        <div id="hist"><div class="empty">טוען...</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const KINDS = {
+  discount: { label: 'הנחות השבוע', useDays: false },
+  popular:  { label: 'הכי נלחצים', useDays: true },
+  new:      { label: 'חדש השבוע', useDays: true },
+};
+const DEFAULT_TPL = {
+  discount: { intro: '*הנחות השבוע ב-LOOKLI*\nאספנו את ההנחות הגדולות ביותר מכל החנויות במקום אחד:', line: '*{title}*\n{price_line} | {store}\n{link}', outro: 'עוד מוצרים והנחות, עם סינון לפי מידה, צבע ומחיר:\n{site_link}', count: 3 },
+  popular:  { intro: '*הכי נלחצים השבוע ב-LOOKLI*\nאלה המוצרים שהכי הרבה בנות לחצו עליהם:', line: '*{title}*\n{price_line} | {store}\n{link}', outro: 'עוד מוצרים, עם סינון לפי מידה, צבע ומחיר:\n{site_link}', count: 3 },
+  new:      { intro: '*חדש ב-LOOKLI*\nהמוצרים החדשים שנוספו מכל החנויות:', line: '*{title}*\n{price_line} | {store}\n{link}', outro: 'עוד מוצרים חדשים, עם סינון לפי מידה, צבע ומחיר:\n{site_link}', count: 3 },
+};
+const S = { kind: 'discount', tpl: {}, pools: {}, sel: {}, over: {}, copied: {}, site: 'https://lookli.co.il', loading: false, error: '' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 1800); }
+function ilDate() { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/-/g, ''); } catch (e) { return ''; } }
+const UTM_NAME = { discount: 'deals', popular: 'hot', new: 'new' };
+function ilMmdd() { return ilDate().slice(4); }
+function utm(url, kind) { return url + (url.includes('?') ? '&' : '?') + 'utm_source=whatsapp&utm_medium=social&utm_campaign=' + (UTM_NAME[kind] || kind) + '_' + ilMmdd(); }
+function tpl(kind) { return S.tpl[kind] || DEFAULT_TPL[kind]; }
+function pool(kind) { return S.pools[kind] || []; }
+function selected(kind) { const m = new Map(pool(kind).map(p => [p.id, p])); return (S.sel[kind] || []).map(id => m.get(id)).filter(Boolean); }
+
+function fill(text, vars) { return String(text || '').replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)); }
+function productVars(p, kind) {
+  const priceLine = p.discount >= 5 && p.original_price ? `₪${p.price} במקום ₪${p.original_price} (${p.discount}% הנחה)` : `₪${p.price}`;
+  return { title: p.title, store: p.store, price: p.price, old_price: p.original_price || '', discount: p.discount || '', price_line: priceLine, link: utm(p.url, kind) };
+}
+function buildMessages(kind) {
+  const t = tpl(kind), items = selected(kind), siteLink = utm(S.site + '/', kind);
+  const common = { count: items.length, site_link: siteLink };
+  const intro = fill(t.intro, common), outro = fill(t.outro, common);
+  const lines = items.map(p => ({ p, text: fill(t.line, Object.assign({}, common, productVars(p, kind))) }));
+  const mode = $('mode').value;
+  const msgs = [];
+  if (mode === 'single') {
+    const text = [intro, ...lines.map(l => l.text), outro].filter(Boolean).join('\n\n');
+    msgs.push({ key: 'single', type: 'single', text, p: items[0] || null });
+    return msgs;
+  }
+  if (intro.trim()) msgs.push({ key: 'intro', type: 'intro', text: intro });
+  lines.forEach(l => msgs.push({ key: 'p' + l.p.id, type: 'product', text: l.text, p: l.p }));
+  if (outro.trim()) msgs.push({ key: 'outro', type: 'outro', text: outro, site: true });
+  return msgs;
+}
+
+function waHtml(text) {
+  let h = esc(text);
+  h = h.replace(/\*([^*\n]+)\*/g, '<b>$1</b>');
+  h = h.replace(/(https?:\/\/[^\s<]+)/g, '<span class="lnk">$1</span>');
+  return h.replace(/\n/g, '<br>');
+}
+function nowHm() { try { return new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }).format(new Date()); } catch (e) { return ''; } }
+
+function render() {
+  const kind = S.kind, ov = S.over[kind] || (S.over[kind] = {}), cp = S.copied[kind] || (S.copied[kind] = {});
+  $('tabs').innerHTML = Object.keys(KINDS).map(k => `<button class="tab${k === kind ? ' on' : ''}" data-kind="${k}">${esc(KINDS[k].label)}</button>`).join('');
+  $('daysBox').style.display = KINDS[kind].useDays ? '' : 'none';
+  const t = tpl(kind);
+  for (const [id, f] of [['tIntro', 'intro'], ['tLine', 'line'], ['tOutro', 'outro']]) if (document.activeElement !== $(id)) $(id).value = t[f];
+  $('poolInfo').innerHTML = S.loading ? '<span class="spin"></span>טוען מוצרים...' : (S.error ? `<span class="error">${esc(S.error)}</span>` : `במאגר ${pool(kind).length} מוצרים מתאימים. "החליפי מוצר" מביא את הבא בתור.`);
+  const msgs = buildMessages(kind);
+  const firstUnc = msgs.findIndex(m => !cp[m.key]);
+  if (!selected(kind).length) {
+    $('msgs').innerHTML = `<div class="card"><div class="empty">${S.loading ? 'טוען...' : (S.error ? '' : 'לא נמצאו מוצרים מתאימים בסוג הזה. אפשר לנסות טווח זמן רחב יותר, או לסמן "כולל מוצרים ששלחנו לאחרונה".')}</div></div>`;
+    $('sentBox').style.display = 'none';
+    return;
+  }
+  $('msgs').innerHTML = msgs.map((m, i) => {
+    const text = ov[m.key] != null ? ov[m.key] : m.text;
+    const label = m.type === 'intro' ? 'פתיחה' : m.type === 'outro' ? 'סיום' : m.type === 'single' ? 'הודעה מרוכזת' : 'מוצר';
+    const p = m.p;
+    const img = p && p.image ? `<img src="${esc(p.image)}" referrerpolicy="no-referrer" alt="" onerror="this.outerHTML='<div class=\\'noimg\\'>אין תמונה</div>'">` : '<div class="noimg">אין תמונה</div>';
+    const prev = (m.type === 'product' || m.type === 'single') && p ? `<div class="lp">${img}<div class="t">${esc(p.title)}</div><div class="d">lookli.co.il</div></div>` : (m.site ? `<div class="lp"><div class="t">LOOKLI</div><div class="d">lookli.co.il</div></div>` : '');
+    const edited = ov[m.key] != null;
+    return `<div class="msg${i === firstUnc ? ' next' : ''}${cp[m.key] ? ' done' : ''}" data-key="${esc(m.key)}">
+      <div class="msg-head"><div class="msg-no">הודעה <b>${i + 1}</b> מתוך ${msgs.length} · ${label}${edited ? ' · נערכה' : ''}</div>${cp[m.key] ? '<span class="copied-tag">הועתקה</span>' : (i === firstUnc ? '<span class="copied-tag">הבאה בתור</span>' : '')}</div>
+      <div class="phone"><div class="bubble">${prev}${waHtml(text)}<div class="meta">${esc(nowHm())}</div></div></div>
+      <div class="edit-area" style="display:none"><textarea rows="5" data-edit="${esc(m.key)}">${esc(text)}</textarea></div>
+      <div class="actions">
+        <button class="btn primary" data-act="copy" data-key="${esc(m.key)}">העתיקי</button>
+        <a class="btn wa" data-act="wa" data-key="${esc(m.key)}" target="_blank" rel="noopener">שלחי בוואטסאפ</a>
+        <button class="btn" data-act="edit" data-key="${esc(m.key)}">ערכי</button>
+        ${edited ? `<button class="btn ghost" data-act="reset" data-key="${esc(m.key)}">אפסי עריכה</button>` : ''}
+        ${m.type === 'product' ? `<button class="btn" data-act="swap" data-id="${p.id}">החליפי מוצר</button><button class="btn ghost" data-act="remove" data-id="${p.id}">הסירי</button>` : ''}
+      </div></div>`;
+  }).join('');
+  $('sentBox').style.display = selected(kind).length ? '' : 'none';
+  // קישור וואטסאפ לכל הודעה
+  document.querySelectorAll('#msgs a[data-act="wa"]').forEach(a => {
+    const m = msgs.find(x => x.key === a.dataset.key); if (!m) return;
+    const text = ov[m.key] != null ? ov[m.key] : m.text;
+    a.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+  });
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  if (!r.ok) { let m = 'שגיאה ' + r.status; try { const j = await r.json(); if (j.error) m = j.error; } catch (e) {} throw new Error(m); }
+  return r.json();
+}
+
+async function loadPool(kind, resetSel) {
+  S.loading = true; S.error = ''; render();
+  try {
+    const q = new URLSearchParams({ kind, days: $('days').value, diverse: $('diverse').checked ? '1' : '0', includeSent: $('incSent').checked ? '1' : '0' });
+    const d = await api('/api/admin/wa/candidates?' + q);
+    if (d.site) S.site = d.site;
+    S.pools[kind] = d.items || [];
+    const n = parseInt($('cnt').value) || 3;
+    if (resetSel || !S.sel[kind]) S.sel[kind] = S.pools[kind].slice(0, n).map(p => p.id);
+    S.copied[kind] = {}; S.over[kind] = {};
+  } catch (e) { S.error = 'לא הצלחנו לטעון מוצרים: ' + e.message; }
+  S.loading = false; render();
+}
+function resizeSel(kind) {
+  const n = parseInt($('cnt').value) || 3, cur = (S.sel[kind] || []).slice(0, n);
+  for (const p of pool(kind)) { if (cur.length >= n) break; if (!cur.includes(p.id)) cur.push(p.id); }
+  S.sel[kind] = cur;
+}
+function swap(kind, id) {
+  const sel = S.sel[kind] || [], i = sel.indexOf(id); if (i < 0) return;
+  const next = pool(kind).find(p => !sel.includes(p.id));
+  if (!next) { toast('אין עוד מוצרים במאגר'); return; }
+  sel[i] = next.id; delete (S.over[kind] || {})['p' + id]; delete (S.copied[kind] || {})['p' + id]; render();
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); document.body.removeChild(ta); return ok; } catch (e) { return false; }
+}
+
+async function loadSettings() {
+  try { const s = await api('/api/admin/wa/settings'); for (const k of Object.keys(KINDS)) if (s['tpl_' + k]) S.tpl[k] = Object.assign({}, DEFAULT_TPL[k], s['tpl_' + k]); } catch (e) {}
+  const n = tpl(S.kind).count; if (n) $('cnt').value = String(n);
+}
+async function loadHistory() {
+  try {
+    const h = await api('/api/admin/wa/history');
+    $('hist').innerHTML = (h.items || []).length ? h.items.map(x => `<div class="hist-item"><span class="t">${esc(x.title || ('מוצר ' + x.product_id))} · ${esc(x.store || '')}</span><span class="d">${esc(x.at || '')}</span></div>`).join('') : '<div class="empty">עוד לא נשלח כלום</div>';
+  } catch (e) { $('hist').innerHTML = '<div class="error">לא הצלחנו לטעון היסטוריה</div>'; }
+}
+
+document.addEventListener('click', async ev => {
+  const tab = ev.target.closest('.tab');
+  if (tab) { S.kind = tab.dataset.kind; const n = tpl(S.kind).count; if (n) $('cnt').value = String(n); if (!S.pools[S.kind]) loadPool(S.kind, true); else render(); return; }
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const kind = S.kind, act = b.dataset.act, key = b.dataset.key;
+  if (act === 'copy') {
+    const m = buildMessages(kind).find(x => x.key === key); if (!m) return;
+    const text = (S.over[kind] || {})[key] != null ? S.over[kind][key] : m.text;
+    if (await copyText(text)) { (S.copied[kind] || (S.copied[kind] = {}))[key] = true; toast('הועתק. עכשיו מדביקים בוואטסאפ'); render(); } else toast('ההעתקה נכשלה. אפשר לסמן ולהעתיק ידנית דרך "ערכי"');
+  } else if (act === 'wa') { const m = buildMessages(kind).find(x => x.key === key); if (m) (S.copied[kind] || (S.copied[kind] = {}))[key] = true; setTimeout(render, 300); }
+  else if (act === 'edit') { const box = b.closest('.msg').querySelector('.edit-area'); box.style.display = box.style.display === 'none' ? '' : 'none'; }
+  else if (act === 'reset') { delete S.over[kind][key]; render(); }
+  else if (act === 'swap') swap(kind, parseInt(b.dataset.id));
+  else if (act === 'remove') { S.sel[kind] = (S.sel[kind] || []).filter(i => i !== parseInt(b.dataset.id)); render(); }
+});
+document.addEventListener('input', ev => {
+  const ta = ev.target.closest('textarea[data-edit]');
+  if (ta) {
+    (S.over[S.kind] || (S.over[S.kind] = {}))[ta.dataset.edit] = ta.value;
+    const msg = ta.closest('.msg'), bubble = msg.querySelector('.bubble'), lp = bubble.querySelector('.lp');
+    bubble.innerHTML = (lp ? lp.outerHTML : '') + waHtml(ta.value) + '<div class="meta">' + esc(nowHm()) + '</div>';
+    const wa = msg.querySelector('a[data-act="wa"]'); if (wa) wa.href = 'https://wa.me/?text=' + encodeURIComponent(ta.value);
+    return;
+  }
+  if (['tIntro', 'tLine', 'tOutro'].includes(ev.target.id)) {
+    const k = S.kind, t = Object.assign({}, tpl(k));
+    t.intro = $('tIntro').value; t.line = $('tLine').value; t.outro = $('tOutro').value; S.tpl[k] = t; S.over[k] = {}; render();
+  }
+});
+$('cnt').addEventListener('change', () => { resizeSel(S.kind); S.over[S.kind] = {}; S.copied[S.kind] = {}; render(); });
+$('mode').addEventListener('change', () => { S.copied[S.kind] = {}; render(); });
+$('days').addEventListener('change', () => loadPool(S.kind, true));
+$('diverse').addEventListener('change', () => loadPool(S.kind, true));
+$('incSent').addEventListener('change', () => loadPool(S.kind, true));
+$('reload').addEventListener('click', () => loadPool(S.kind, true));
+$('resetTpl').addEventListener('click', () => { S.tpl[S.kind] = Object.assign({}, DEFAULT_TPL[S.kind], { count: parseInt($('cnt').value) || 3 }); S.over[S.kind] = {}; $('tIntro').blur(); render(); $('tplState').textContent = 'שוחזרה ברירת מחדל (לא נשמרה עדיין)'; });
+$('saveTpl').addEventListener('click', async () => {
+  const k = S.kind, t = Object.assign({}, tpl(k), { count: parseInt($('cnt').value) || 3 });
+  try { await api('/api/admin/wa/settings', { method: 'POST', body: JSON.stringify({ key: 'tpl_' + k, value: t }) }); S.tpl[k] = t; $('tplState').textContent = 'נשמרה'; toast('התבנית נשמרה'); } catch (e) { $('tplState').textContent = 'השמירה נכשלה: ' + e.message; }
+});
+$('markSent').addEventListener('click', async () => {
+  const ids = (S.sel[S.kind] || []).slice(); if (!ids.length) return;
+  if (!confirm('לסמן ' + ids.length + ' מוצרים כנשלחו?')) return;
+  try { await api('/api/admin/wa/sent', { method: 'POST', body: JSON.stringify({ kind: S.kind, product_ids: ids }) }); toast('סומן כנשלח'); await loadHistory(); await loadPool(S.kind, true); } catch (e) { toast('הסימון נכשל: ' + e.message); }
+});
+
+(async function init() {
+  await loadSettings();
+  render();
+  loadHistory();
+  loadPool(S.kind, true);
+})();
+</script>
+</body>
+</html>

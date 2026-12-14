@@ -153,9 +153,10 @@ textarea{width:100%;resize:vertical;line-height:1.55;min-height:70px}
           <li>לוחצים <b>העתיקי</b> בהודעה הראשונה.</li>
           <li>פותחים את <b>קבוצת LOOKLI</b> בוואטסאפ ומדביקים, ושולחים.</li>
           <li>חוזרים לכאן, והכרטיס הבא מסומן. חוזרים על זה לכל הודעה, לפי הסדר.</li>
-          <li>בטלפון אפשר ללחוץ <b>שלחי בוואטסאפ</b>: הטקסט נטען, ובוחרים את הקבוצה.</li>
+          <li>בטלפון לוחצים <b>שלחי עם תמונה</b>: נפתח חלון שיתוף, בוחרים וואטסאפ ואת הקבוצה, והתמונה והטקסט נשלחים יחד. הטקסט גם מועתק אוטומטית, ליתר ביטחון.</li>
+          <li>במחשב, אם לא נפתח חלון שיתוף: <b>העתיקי תמונה</b>, מדביקים בקבוצה (Ctrl+V), ואז <b>העתיקי</b> ומדביקים את הטקסט ככיתוב.</li>
         </ol>
-        <div class="hint">התמונה והכותרת של המוצר נטענות אוטומטית מהקישור, בתוך הוואטסאפ. התצוגה כאן משוערת. וואטסאפ מציג תצוגה מקדימה רק לקישור הראשון בהודעה, ולכן ההודעה הנפרדת לכל מוצר נראית הכי טוב.</div>
+        <div class="hint">וואטסאפ אמור לטעון תמונה וכותרת מהקישור, אבל זה לא תמיד קורה, ולכן יש גם שליחה עם תמונה מצורפת. התצוגה כאן משוערת. וואטסאפ מציג תצוגה מקדימה רק לקישור הראשון בהודעה, ולכן ההודעה הנפרדת לכל מוצר נראית הכי טוב.</div>
       </div>
 
       <div class="card">
@@ -192,7 +193,7 @@ const S = { kind: 'discount', tpl: {}, pools: {}, sel: {}, over: {}, copied: {},
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 1800); }
+function toast(t, ms) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), ms || 1800); }
 function ilDate() { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).replace(/-/g, ''); } catch (e) { return ''; } }
 const UTM_NAME = { discount: 'deals', popular: 'hot', new: 'new' };
 function ilMmdd() { return ilDate().slice(4); }
@@ -259,7 +260,8 @@ function render() {
       <div class="edit-area" style="display:none"><textarea rows="5" data-edit="${esc(m.key)}">${esc(text)}</textarea></div>
       <div class="actions">
         <button class="btn primary" data-act="copy" data-key="${esc(m.key)}">העתיקי</button>
-        <a class="btn wa" data-act="wa" data-key="${esc(m.key)}" target="_blank" rel="noopener">שלחי בוואטסאפ</a>
+        ${p && p.image ? `<button class="btn wa" data-act="shareimg" data-key="${esc(m.key)}">שלחי עם תמונה</button><button class="btn" data-act="copyimg" data-key="${esc(m.key)}">העתיקי תמונה</button>` : ''}
+        <a class="btn${p && p.image ? ' ghost' : ' wa'}" data-act="wa" data-key="${esc(m.key)}" target="_blank" rel="noopener">שלחי בוואטסאפ${p && p.image ? ' (בלי תמונה)' : ''}</a>
         <button class="btn" data-act="edit" data-key="${esc(m.key)}">ערכי</button>
         ${edited ? `<button class="btn ghost" data-act="reset" data-key="${esc(m.key)}">אפסי עריכה</button>` : ''}
         ${m.type === 'product' ? `<button class="btn" data-act="swap" data-id="${p.id}">החליפי מוצר</button><button class="btn ghost" data-act="remove" data-id="${p.id}">הסירי</button>` : ''}
@@ -267,6 +269,7 @@ function render() {
   }).join('');
   $('sentBox').style.display = selected(kind).length ? '' : 'none';
   $('copyAllBox').style.display = selected(kind).length ? '' : 'none';
+  selected(kind).forEach(p => prefetchImg(p.image));
   // קישור וואטסאפ לכל הודעה
   document.querySelectorAll('#msgs a[data-act="wa"]').forEach(a => {
     const m = msgs.find(x => x.key === a.dataset.key); if (!m) return;
@@ -305,6 +308,67 @@ function swap(kind, id) {
   if (!next) { toast('אין עוד מוצרים במאגר'); return; }
   sel[i] = next.id; delete (S.over[kind] || {})['p' + id]; delete (S.copied[kind] || {})['p' + id]; render();
 }
+// ===== שליחה עם תמונה מצורפת =====
+// התמונה יורדת מראש דרך /img של האתר (אותו דומיין, בלי חסימות CORS), מומרת ל-JPEG סטנדרטי (וואטסאפ מתייחס לפעמים ל-webp כמדבקה),
+// ונשמרת בזיכרון. כך בלחיצה אפשר לשתף מיד, וזה נדרש כדי שהדפדפן בטלפון לא יחסום את חלון השיתוף.
+const IMG = { p: {}, f: {}, bad: {} };
+function imgSrc(u) { return u.charAt(0) === '/' ? u : '/img?url=' + encodeURIComponent(u); }
+async function fetchImgBlob(u) {
+  let r = null;
+  try { r = await fetch(imgSrc(u)); } catch (e) { r = null; }
+  if (!r || !r.ok) r = await fetch(u);
+  if (!r.ok) throw new Error('img ' + r.status);
+  return r.blob();
+}
+async function blobToCanvas(blob, maxSide) {
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c;
+}
+function canvasToBlob(c, type, q) { return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('toBlob'))), type, q)); }
+function prefetchImg(u) {
+  if (!u || IMG.p[u] || IMG.bad[u]) return;
+  IMG.p[u] = (async () => {
+    const jpg = await canvasToBlob(await blobToCanvas(await fetchImgBlob(u), 1200), 'image/jpeg', 0.9);
+    IMG.f[u] = new File([jpg], 'lookli-product.jpg', { type: 'image/jpeg' });
+  })().catch(() => { IMG.bad[u] = true; delete IMG.p[u]; });
+}
+function curMsg(kind, key) {
+  const m = buildMessages(kind).find(x => x.key === key); if (!m) return null;
+  const ov = S.over[kind] || {};
+  return { m, text: ov[key] != null ? ov[key] : m.text };
+}
+function imgNotReady(u) {
+  if (IMG.bad[u]) { delete IMG.bad[u]; prefetchImg(u); toast('לא הצלחנו לטעון את התמונה. מנסה שוב, לחצי שוב בעוד רגע', 3500); }
+  else toast('התמונה עדיין נטענת, לחצי שוב בעוד רגע');
+}
+async function copyImageAct(kind, key) {
+  const c = curMsg(kind, key); if (!c || !c.m.p || !c.m.p.image) return;
+  const file = IMG.f[c.m.p.image];
+  if (!file) { imgNotReady(c.m.p.image); return; }
+  if (!(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)) { toast('הדפדפן לא תומך בהעתקת תמונה. אפשר ללחוץ ימנית על התמונה ולבחור "העתק תמונה"', 5000); return; }
+  try {
+    const png = (async () => canvasToBlob(await blobToCanvas(file, 1200), 'image/png'))();
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    toast('התמונה הועתקה. בקבוצה: Ctrl+V להדבקת התמונה, ואז מעתיקים את הטקסט (כפתור "העתיקי") ומדביקים ככיתוב', 7000);
+  } catch (e) { toast('ההעתקה נכשלה. אפשר ללחוץ ימנית על התמונה ולבחור "העתק תמונה"', 5000); }
+}
+async function shareWithImage(kind, key) {
+  const c = curMsg(kind, key); if (!c || !c.m.p || !c.m.p.image) return;
+  const file = IMG.f[c.m.p.image];
+  if (!file) { imgNotReady(c.m.p.image); return; }
+  const data = { files: [file], text: c.text };
+  if (!(navigator.share && navigator.canShare && navigator.canShare(data))) { await copyImageAct(kind, key); return; }
+  copyText(c.text); // גיבוי: הטקסט גם מועתק, למקרה שהאפליקציה מדלגת על הכיתוב
+  try {
+    await navigator.share(data);
+    (S.copied[kind] || (S.copied[kind] = {}))[key] = true; render();
+  } catch (e) { if (!e || e.name !== 'AbortError') toast('השיתוף נכשל. אפשר להשתמש ב"העתיקי תמונה" וב"העתיקי"', 5000); }
+}
+
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
   try { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); document.body.removeChild(ta); return ok; } catch (e) { return false; }
@@ -331,6 +395,8 @@ document.addEventListener('click', async ev => {
     const text = (S.over[kind] || {})[key] != null ? S.over[kind][key] : m.text;
     if (await copyText(text)) { (S.copied[kind] || (S.copied[kind] = {}))[key] = true; toast('הועתק. עכשיו מדביקים בוואטסאפ'); render(); } else toast('ההעתקה נכשלה. אפשר לסמן ולהעתיק ידנית דרך "ערכי"');
   } else if (act === 'wa') { const m = buildMessages(kind).find(x => x.key === key); if (m) (S.copied[kind] || (S.copied[kind] = {}))[key] = true; setTimeout(render, 300); }
+  else if (act === 'shareimg') { await shareWithImage(kind, key); }
+  else if (act === 'copyimg') { await copyImageAct(kind, key); }
   else if (act === 'edit') { const box = b.closest('.msg').querySelector('.edit-area'); box.style.display = box.style.display === 'none' ? '' : 'none'; }
   else if (act === 'reset') { delete S.over[kind][key]; render(); }
   else if (act === 'swap') swap(kind, parseInt(b.dataset.id));

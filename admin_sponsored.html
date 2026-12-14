@@ -144,28 +144,26 @@
 
   /* URL input hint */
   .url-hint{font-size:11px;color:var(--muted);margin-top:4px}
+
+/* ─── מובייל (ניווט אחיד: admin_shell.js) ─── */
+@media(max-width:820px){
+  .layout{padding:14px 12px;gap:16px}
+  .layout>*{min-width:0}
+  .panel-head{padding:14px 16px;flex-wrap:wrap;gap:8px}
+  .panel-body{padding:14px}
+  .form-row{grid-template-columns:1fr}
+  .stats{gap:8px}
+  .stat{padding:12px 8px}
+  .ad-img{flex:none}
+  .actions{justify-content:flex-start;flex-wrap:wrap}
+  .actions .btn{min-height:42px;min-width:42px}
+}
 </style>
 </head>
 <body>
 
-<div class="topbar">
-  <span class="topbar-logo">LOOKLI</span>
-  <span class="topbar-sep"></span>
-  <span class="topbar-title">ניהול מודעות ממומנות</span>
-  <div class="topbar-nav">
-    <a href="/admin/analytics" class="nav-link">📊 אנליטיקס</a>
-    <a href="/admin/searches" class="nav-link">🔍 חיפושים</a>
-    <a href="/admin/sponsored" class="nav-link active">🎯 ממומן</a>
-    <a href="/admin/ads" class="nav-link">📋 מודעות</a>
-    <a href="/admin/pricing" class="nav-link">📈 תמחור פרסום</a>
-    <a href="/admin/tagger" class="nav-link">🏷️ טאגר</a>
-    <a href="/admin/tasks" class="nav-link">✅ משימות</a>
-    <a href="/admin/config" class="nav-link">⚙️ הגדרות</a>
-    <a href="/admin/newsletter" class="nav-link">📧 ניוזלטר</a>
-    <a href="/admin/image-review" class="nav-link">🖼️ תמונות נטפרי (ידני)</a>
-    <a href="/" class="nav-link" target="_blank">🌐 אתר</a>
-  </div>
-</div>
+<div id="admin-shell"></div>
+<script src="/admin-shell.js"></script>
 
 <div class="layout">
 
@@ -449,7 +447,7 @@ function renderTable(ads) {
   }
 
   document.getElementById('adsTableWrap').innerHTML = `
-    <table class="ads-table">
+    <table class="ads-table ash-cards">
       <thead><tr>
         <th>מוצר</th><th>סטטוס</th><th>שורה</th><th>תדירות</th><th>הצגה</th><th>תפוגה</th><th>פעולות</th>
       </tr></thead>

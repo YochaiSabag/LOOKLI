@@ -128,28 +128,24 @@ input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer}
 .guide-swatch{border-radius:6px;background:var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:9px;font-weight:700}
 .guide-info{font-size:12px;color:var(--muted);line-height:1.5}
 .guide-info strong{color:var(--text)}
+
+/* ─── מובייל (ניווט אחיד: admin_shell.js) ─── */
+@media(max-width:820px){
+  .layout{padding:14px 12px;gap:16px}
+  .layout>*{min-width:0}
+  .panel-head{padding:14px 16px;flex-wrap:wrap;gap:8px}
+  .panel-body{padding:14px}
+  .form-row{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+  .actions{justify-content:flex-start;flex-wrap:wrap}
+  .actions .btn{min-height:42px;min-width:42px}
+}
 </style>
 </head>
 <body>
 
-<div class="topbar">
-  <span class="topbar-logo">LOOKLI</span>
-  <span class="topbar-sep"></span>
-  <span class="topbar-title">ניהול פרסום</span>
-  <div class="topbar-nav">
-    <a href="/admin/analytics" class="nav-link">📊 אנליטיקס</a>
-    <a href="/admin/searches" class="nav-link">🔍 חיפושים</a>
-    <a href="/admin/sponsored" class="nav-link">🎯 ממומן</a>
-    <a href="/admin/ads" class="nav-link active">📋 מודעות</a>
-    <a href="/admin/pricing" class="nav-link">📈 תמחור פרסום</a>
-    <a href="/admin/tagger" class="nav-link">🏷️ טאגר</a>
-    <a href="/admin/tasks" class="nav-link">✅ משימות</a>
-    <a href="/admin/config" class="nav-link">⚙️ הגדרות</a>
-    <a href="/admin/newsletter" class="nav-link">📧 ניוזלטר</a>
-    <a href="/admin/image-review" class="nav-link">🖼️ תמונות נטפרי (ידני)</a>
-    <a href="/" class="nav-link" target="_blank">🌐 אתר</a>
-  </div>
-</div>
+<div id="admin-shell"></div>
+<script src="/admin-shell.js"></script>
 
 <div class="layout">
 
@@ -466,7 +462,7 @@ function renderTable(ads) {
   }
 
   document.getElementById('tableWrap').innerHTML = `
-    <table class="table">
+    <table class="table ash-cards">
       <thead><tr><th>לוח</th><th>גודל</th><th>יעד</th><th>סטטוס</th><th>תדירות</th><th>ביצועים</th><th>תפוגה</th><th>פעולות</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;

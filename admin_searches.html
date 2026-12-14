@@ -41,26 +41,20 @@ td.n,th.n{text-align:center}
 th.sortable{cursor:pointer;user-select:none}
 th.sortable:hover{color:var(--text)}
 tr.dayrow td{background:var(--surface2);font-weight:700;font-size:12px;padding:8px;border-bottom:1px solid var(--border)}
+
+/* ─── מובייל (ניווט אחיד: admin_shell.js) ─── */
+@media(max-width:820px){
+  .wrap{padding:14px 12px}
+  .card{padding:14px}
+  .toolbar{gap:8px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="header">
-    <div class="logo">LOOKLI</div>
-    <nav class="nav">
-      <a href="/admin/analytics">📊 אנליטיקס</a>
-      <a href="/admin/searches" class="active">🔍 חיפושים</a>
-      <a href="/admin/sponsored">🎯 ממומן</a>
-      <a href="/admin/ads">📋 מודעות</a>
-      <a href="/admin/pricing">📈 תמחור פרסום</a>
-      <a href="/admin/tagger">🏷️ טאגר</a>
-      <a href="/admin/tasks">✅ משימות</a>
-      <a href="/admin/config">⚙️ הגדרות</a>
-      <a href="/admin/newsletter">📧 ניוזלטר</a>
-      <a href="/admin/image-review">🖼️ תמונות נטפרי (ידני)</a>
-      <a href="/" target="_blank">אתר</a>
-    </nav>
-  </div>
+<div id="admin-shell"></div>
+<script src="/admin-shell.js"></script>
   <div class="toolbar">
     <select id="days" onchange="load()">
       <option value="7">7 ימים</option>
@@ -114,7 +108,7 @@ function tableHTML(id){
     const rows=sc?sortRows(T.rows,sc,T.sort.dir):T.rows;
     body=rows.map(rowHTML).join('');
   }
-  return '<table>'+head+'<tbody>'+body+'</tbody></table>';
+  return '<table class="ash-cards">'+head+'<tbody>'+body+'</tbody></table>';
 }
 function sortTable(id,ci){
   const T=TBL[id];

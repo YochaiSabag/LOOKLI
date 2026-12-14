@@ -4100,6 +4100,8 @@ app.get('/admin/image-scan', adminAuth, (req, res) => res.sendFile(path.join(__d
 // בחירת המוצרים משקפת את /api/popup-picks (אותם כללי גלוי/במלאי/לא ילדים/הנחה סבירה),
 // ומוסיפה: ספירת קליקים לטווח זמן, הוצאת מוצרים שכבר נשלחו ב-21 הימים האחרונים, וגיוון חנויות.
 app.get('/admin/whatsapp', adminAuth, (req, res) => res.sendFile(path.join(__dirname, 'admin_whatsapp.html')));
+// קובץ הניווט המשותף של כל עמודי האדמין (רק רשימת קישורים, ללא הרשאה). no-cache כדי ששינוי יופיע מיד.
+app.get('/admin-shell.js', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.type('application/javascript'); res.sendFile(path.join(__dirname, 'admin_shell.js')); });
 
 const WA_KINDS = ['discount', 'popular', 'new'];
 const WA_RESEND_DAYS = 21;

@@ -41,14 +41,14 @@ body{font-family:'Heebo',sans-serif;background:var(--bg);color:var(--text);min-h
 .header-links a.active{color:var(--accent);background:rgba(201,124,192,.1)}
 
 /* ─── Layout ─── */
-.layout{display:grid;grid-template-columns:280px 1fr;min-height:calc(100vh - 64px)}
+.layout{display:grid;grid-template-columns:280px 1fr;min-height:calc(100vh - var(--ash-h,56px))}
 
 /* ─── Sidebar ─── */
 .sidebar{
   background:var(--surface);
   border-left:1px solid var(--border);
   padding:24px 20px;
-  position:sticky;top:64px;height:calc(100vh - 64px);
+  position:sticky;top:var(--ash-h,56px);height:calc(100vh - var(--ash-h,56px));
   overflow-y:auto;display:flex;flex-direction:column;gap:20px;
 }
 .sidebar::-webkit-scrollbar{width:4px}
@@ -240,31 +240,43 @@ body{font-family:'Heebo',sans-serif;background:var(--bg);color:var(--text);min-h
 .page-btn:hover:not(:disabled){border-color:var(--accent2);color:var(--text)}
 .page-btn.active{background:rgba(201,124,192,.15);border-color:var(--accent);color:var(--accent);font-weight:700}
 .page-btn:disabled{opacity:.35;cursor:not-allowed}
+
+/* ─── מובייל (ניווט אחיד: admin_shell.js) ─── */
+.tg-sheet-head,.tg-bar{display:none}
+@media(max-width:820px){
+  .layout{grid-template-columns:1fr;min-height:0}
+  .main{padding:14px 12px 84px}
+  .sidebar{position:fixed;inset:0;height:auto;z-index:1001;padding:12px 16px calc(24px + env(safe-area-inset-bottom));transform:translateY(100%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s;border-left:0}
+  .sidebar.tg-open{transform:none;visibility:visible;transition:transform .22s ease,visibility 0s}
+  .tg-sheet-head{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-12px;background:var(--surface);padding:10px 0;margin:-12px 0 0;z-index:2}
+  .tg-sheet-head b{font-size:17px}
+  .tg-close{background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 16px;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;min-height:44px}
+  .field-btn,.clear-btn,.apply-btn{min-height:46px}
+  .toolbar{gap:8px}
+  .search-input{flex:1 1 100%;min-width:0}
+  .filter-select{flex:1 1 calc(50% - 4px);min-width:0}
+  .count-badge{flex:1 1 100%;text-align:center}
+  .select-all-btn{flex:1 1 calc(50% - 4px);min-height:44px}
+  .products-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .tg-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;position:fixed;right:0;left:0;bottom:calc(var(--ash-bot) + env(safe-area-inset-bottom));z-index:70;background:var(--surface2);border-top:1px solid var(--border);padding:10px 14px;direction:rtl}
+  .tg-bar .tg-n{font-size:14px;color:var(--muted)}
+  .tg-bar .tg-n b{color:var(--accent);font-size:18px;margin-left:4px}
+  .tg-open-btn{background:linear-gradient(135deg,var(--accent),#a855f7);border:0;color:#fff;border-radius:10px;padding:11px 20px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer;min-height:44px}
+  .pagination{flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
 
-<div class="header">
-  <div class="logo">LOOKLI</div>
-  <div class="header-links">
-    <a href="/admin/analytics">📊 אנליטיקס</a>
-    <a href="/admin/searches">🔍 חיפושים</a>
-    <a href="/admin/sponsored">🎯 ממומן</a>
-    <a href="/admin/ads">📋 מודעות</a>
-    <a href="/admin/pricing">📈 תמחור פרסום</a>
-    <a href="/admin/tagger" class="active">🏷️ טאגר</a>
-    <a href="/admin/tasks">✅ משימות</a>
-    <a href="/admin/config">⚙️ הגדרות</a>
-    <a href="/admin/newsletter">📧 ניוזלטר</a>
-    <a href="/admin/image-review">🖼️ תמונות נטפרי (ידני)</a>
-    <a href="/" target="_blank">🌐 אתר</a>
-  </div>
-</div>
+<div id="admin-shell"></div>
+<script src="/admin-shell.js"></script>
 
 <div class="layout">
 
   <!-- ─── Sidebar ─── -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="tgSidebar">
+
+    <div class="tg-sheet-head"><b>כלי תיוג</b><button type="button" class="tg-close" onclick="tgSheet(false)">סגירה</button></div>
 
     <div>
       <div class="section-title">שדה לתיוג</div>
@@ -345,7 +357,14 @@ body{font-family:'Heebo',sans-serif;background:var(--bg);color:var(--text);min-h
   </main>
 </div>
 
+<div class="tg-bar" id="tgBar"><span class="tg-n"><b id="tgBarCount">0</b>מוצרים נבחרו</span><button type="button" class="tg-open-btn" onclick="tgSheet(true)">כלי תיוג</button></div>
 <div class="toast" id="toast"></div>
+<script>
+// פאנל התיוג בטלפון נפתח כמגירה מלמטה; מונה הבחירה משוקף מ-#selCount הקיים בלי לגעת בלוגיקה
+function tgSheet(open){document.getElementById('tgSidebar').classList.toggle('tg-open',!!open);document.documentElement.style.overflow=open?'hidden':''}
+(function(){var c=document.getElementById('selCount'),t=document.getElementById('tgBarCount');if(c&&t){var sync=function(){t.textContent=c.textContent};new MutationObserver(sync).observe(c,{childList:true,characterData:true,subtree:true});sync()}
+var a=document.getElementById('applyBtn');if(a)a.addEventListener('click',function(){if(window.matchMedia('(max-width:820px)').matches)tgSheet(false)})})();
+</script>
 
 <script>
 // ─── State ───

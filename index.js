@@ -22,6 +22,19 @@ function escapeHtmlAttr(str) {
   }[c]));
 }
 app.set('trust proxy', 1); // Railway רץ מאחורי proxy
+
+// כתובת ראשית אחת: www.lookli.co.il מופנה (301) ל-lookli.co.il, כדי שגוגל לא יראה את האתר פעמיים.
+// רק GET/HEAD (כדי לא לשבור בקשות POST). אם SITE_URL מוגדר ל-www, ההפניה לא פועלת.
+{
+  let canonHost = 'lookli.co.il';
+  try { canonHost = new URL(process.env.SITE_URL || 'https://lookli.co.il').host; } catch (e) {}
+  app.use((req, res, next) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && String(req.headers.host || '').toLowerCase() === 'www.' + canonHost) {
+      return res.redirect(301, 'https://' + canonHost + req.originalUrl);
+    }
+    next();
+  });
+}
 app.use(compression()); // gzip לכל התגובות — מקטין את גודל ההעברה משמעותית (HTML/CSS/JS/JSON)
 
 // Google Sign In — דורש COOP מסוים
@@ -99,6 +112,7 @@ app.get("/robots.txt", (req, res) => {
 Allow: /
 Disallow: /api/
 Disallow: /admin
+Disallow: /out/
 Sitemap: ${SITE_URL}/sitemap.xml
 `);
 });
@@ -2475,12 +2489,18 @@ function analyzeQuery(query) {
 // כתובת IP שמייצרת מעל CLICK_BOT_LIMIT לחיצות ב-30 דקות נחשבת סורק: ההפניה לחנות עובדת כרגיל, אבל הלחיצה נרשמת ב-clicks_bot ולא נספרת.
 // (הרגיל באתר: פחות מ-20 לחיצות ליום בסך הכול, אז יש מרווח גדול גם ל-IP משותף של סינון/סלולר)
 const CLICK_BOT_LIMIT = 20;
+// סורקי מנועי חיפוש וכלי SEO: ההפניה לחנות נשארת, אבל לא נרשם קליק (לא כולל תצוגות מקדימות של וואטסאפ/פייסבוק)
+const CRAWLER_UA = /googlebot|google-inspectiontool|googleother|adsbot|bingbot|bingpreview|yandex|baiduspider|duckduckbot|slurp|applebot|semrushbot|ahrefsbot|mj12bot|petalbot|dotbot|seokicks|crawler|spider|headlesschrome/i;
 app.get("/out/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   if (isNaN(id)) return res.status(400).send("Invalid id");
   try {
     const p = await pool.query(`SELECT source_url, store, title FROM products WHERE id = $1`, [id]);
     if (!p.rows.length) return res.status(404).send("Not found");
+    if (CRAWLER_UA.test(req.headers['user-agent'] || '')) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      return res.redirect(p.rows[0].source_url);
+    }
     // שמירת הלחיצה
     try {
       const ip = req.ip || '';

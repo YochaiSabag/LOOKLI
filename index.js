@@ -2472,6 +2472,9 @@ function analyzeQuery(query) {
   return analysis;
 }
 
+// כתובת IP שמייצרת מעל CLICK_BOT_LIMIT לחיצות ב-30 דקות נחשבת סורק: ההפניה לחנות עובדת כרגיל, אבל הלחיצה נרשמת ב-clicks_bot ולא נספרת.
+// (הרגיל באתר: פחות מ-20 לחיצות ליום בסך הכול, אז יש מרווח גדול גם ל-IP משותף של סינון/סלולר)
+const CLICK_BOT_LIMIT = 20;
 app.get("/out/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   if (isNaN(id)) return res.status(400).send("Invalid id");
@@ -2480,9 +2483,17 @@ app.get("/out/:id", async (req, res) => {
     if (!p.rows.length) return res.status(404).send("Not found");
     // שמירת הלחיצה
     try {
+      const ip = req.ip || '';
+      let isBot = false;
+      try {
+        const lim = await pool.query(
+          `SELECT (SELECT COUNT(*) FROM clicks WHERE ip_address = $1 AND clicked_at > NOW() - INTERVAL '30 minutes')
+                + (SELECT COUNT(*) FROM clicks_bot WHERE ip_address = $1 AND clicked_at > NOW() - INTERVAL '30 minutes') AS n`, [ip]);
+        isBot = parseInt(lim.rows[0].n) >= CLICK_BOT_LIMIT;
+      } catch (e) { /* בדיקה נכשלה: סופרים כרגיל */ }
       await pool.query(
-        `INSERT INTO clicks (product_id, store, product_title, source_url, user_agent, ip_address, clicked_at) VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-        [id, p.rows[0].store, p.rows[0].title, p.rows[0].source_url, req.headers['user-agent'] || '', req.ip || '']
+        `INSERT INTO ${isBot ? 'clicks_bot' : 'clicks'} (product_id, store, product_title, source_url, user_agent, ip_address, clicked_at) VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+        [id, p.rows[0].store, p.rows[0].title, p.rows[0].source_url, req.headers['user-agent'] || '', ip]
       );
     } catch(e) { console.error('click track error:', e.message); }
     res.redirect(p.rows[0].source_url);
@@ -5756,6 +5767,19 @@ app.listen(PORT, async () => {
       clicked_at TIMESTAMP DEFAULT NOW()
     )`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_clicks_clicked_at ON clicks(clicked_at DESC)`);
+    // לחיצות של סורקים/בוטים (נפרדות מ-clicks כדי לא לנפח סטטיסטיקות; לא נמחקות)
+    await pool.query(`CREATE TABLE IF NOT EXISTS clicks_bot (
+      id SERIAL PRIMARY KEY,
+      product_id INTEGER,
+      store VARCHAR(50),
+      product_title TEXT,
+      source_url TEXT,
+      user_agent TEXT,
+      ip_address VARCHAR(100),
+      clicked_at TIMESTAMP DEFAULT NOW()
+    )`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_clicks_ip_time ON clicks(ip_address, clicked_at)`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_clicks_bot_ip_time ON clicks_bot(ip_address, clicked_at)`);
 
     // ── אינדקסים לביצועים על טבלת products (חיפוש/סינון איטי בלי זה) ──
     try {

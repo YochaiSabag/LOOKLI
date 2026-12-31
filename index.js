@@ -294,7 +294,8 @@ app.get("/sitemap.xml", async (req, res) => {
       ];
     } catch (e) { console.error('sitemap shop urls:', e.message); }
 
-    const allUrls = [...staticUrls, ...shopUrls, ...productUrls];
+    const seenLoc = new Set();
+    const allUrls = [...staticUrls, ...shopUrls, ...productUrls].filter(u => !seenLoc.has(u.loc) && seenLoc.add(u.loc));
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${allUrls.map(u => `  <url>
@@ -548,7 +549,7 @@ app.get("/product/:slug", async (req, res) => {
       product = r.rows[0];
     } else {
       const r = await pool.query(
-        `SELECT * FROM products WHERE lower(regexp_replace(title, '[^\\u05D0-\\u05EAa-zA-Z0-9]+', '-', 'g')) = $1 LIMIT 1`,
+        `SELECT * FROM products WHERE lower(regexp_replace(title, '[^\\u05D0-\\u05EAa-zA-Z0-9]+', '-', 'g')) = $1 AND banned IS NOT TRUE AND hidden_stale IS NOT TRUE ORDER BY id LIMIT 1`,
         [slug.toLowerCase()]
       );
       product = r.rows[0];
@@ -556,7 +557,11 @@ app.get("/product/:slug", async (req, res) => {
 
     if (product && (product.banned || product.hidden_stale)) product = null;
 
-    if (!product) return res.sendFile(path.join(__dirname, "public", "index.html"));
+    if (!product) {
+      // מוצר שהוסר/הוסתר/לא קיים: 404 אמיתי (גוגל מוריד אותו מהאינדקס), אבל אותו דף כמו קודם כדי שהמשתמש לא ירגיש שינוי
+      res.setHeader('X-Robots-Tag', 'noindex');
+      return res.status(404).sendFile(path.join(__dirname, "public", "index.html"));
+    }
 
     // בנה HTML עם OG tags מלאים
     const base = process.env.SITE_URL || 'https://lookli.co.il';
@@ -1576,7 +1581,7 @@ app.get("/api/product/slug/:slug", async (req, res) => {
     // חפש לפי slug — השווה את ה-title מנורמל
     // חיפוש אמיתי — title → slug
     const all = await pool.query(
-      `SELECT * FROM products WHERE lower(regexp_replace(title, '[^\\u05D0-\\u05EAa-zA-Z0-9]+', '-', 'g')) = $1 LIMIT 1`,
+      `SELECT * FROM products WHERE lower(regexp_replace(title, '[^\\u05D0-\\u05EAa-zA-Z0-9]+', '-', 'g')) = $1 AND banned IS NOT TRUE AND hidden_stale IS NOT TRUE ORDER BY id LIMIT 1`,
       [slug.toLowerCase()]
     );
     if (!all.rows.length) return res.status(404).json({ error: "Not found" });
